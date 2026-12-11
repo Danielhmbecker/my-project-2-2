@@ -6,7 +6,7 @@ import { assemblePattern } from './solver.js';
 import { YarnMaterialLibrary } from './yarnMaterials.js';
 import { createStitchGeometries, buildAmigurumiSceneObject } from './stitchBuilder.js';
 
-const INITIAL_PATTERN = `Pastelillo Amigurumi Pattern (3mm hook, 8mm eyes)
+const PASTELILLO_PATTERN = `Pastelillo Amigurumi Pattern (3mm hook, 8mm eyes)
 
 • Base (Cupcake Liner):
 • R1: MR, 6 sc (0:57)
@@ -33,9 +33,72 @@ const INITIAL_PATTERN = `Pastelillo Amigurumi Pattern (3mm hook, 8mm eyes)
 • Arms (x2): MR, 7 sc, 4 more rows of 7 sc (23:13)
 • Legs (x2): MR, 5 sc -> 10 (R2) -> 2 rows of 10 sc`;
 
+const DJ_MUSIC_PATTERN = `DJ Music amigurumi (11–12 cm):
+
+Head (Lila):
+
+•\tR1: MR, 6sc (6)
+•\tR2: Inc x6 (12)
+•\tR3: (1sc, inc) x6 (18)
+•\tR4: (2sc, inc) x6 (24)
+•\tR5: (3sc, inc) x6 (30)
+•\tR6: (4sc, inc) x6 (36)
+•\tR7–R12: 36sc (6 rounds)
+•\tR13: (4sc, dec) x6 (30)
+•\tR14: (3sc, dec) x6 (24)
+•\tR15: (2sc, dec) x6 (18)
+•\tR16: (1sc, dec) x6 (12)
+•\tR17: Dec x6 (6) (01:17–06:31)
+
+Hood (Carmine):
+
+•\tR1: MR, 6sc (6)
+•\tR2: Inc x6 (12)
+•\tR3: (1sc, inc) x6 (18)
+•\tR4: (2sc, inc) x6 (24)
+•\tR5: (3sc, inc) x6 (30)
+•\tR6: (4sc, inc) x6 (36)
+•\tR7: (17sc, inc) x2 (38)
+•\tR8–R12: 38sc (5 rounds)
+•\tR13: (4sc, dec) x6, 1sc (32)
+•\tR14: BLO 32sc (08:15–13:54)
+
+Body (Carmine):
+
+•\tR1: MR, 6sc (6)
+•\tR2: Inc x6 (12)
+•\tR3: (1sc, inc) x6 (18)
+•\tR4: (2sc, inc) x6 (24)
+•\tR5: (3sc, inc) x6 (30)
+•\tR6: BLO 30sc
+•\tR7: 30sc
+•\tR8: (3sc, dec) x6 (24)
+•\tR9–R10: 24sc (16:57–20:22)
+
+Ears (x2, Carmine):
+
+•\tR1: MR, 4sc (4)
+•\tR2: (1sc, inc) x2 (6)
+•\tR3: (1sc, inc) x3 (9)
+•\tR4: (2sc, inc) x3 (12) (22:04–24:16)
+
+Limbs (x4) & Tail (x1):
+
+•\tMR, 8sc. Work 7 rounds for limbs, 8 rounds for tail with color changes (24:16–30:55).`;
+
+const STORAGE_KEY = 'crochet3d_pattern_tabs_v1';
+
+const BUILTIN_TABS = [
+  { id: 'pastelillo', name: 'Pastelillo', patternText: PASTELILLO_PATTERN },
+  { id: 'dj-music', name: 'DJ Music', patternText: DJ_MUSIC_PATTERN }
+];
+
 // Application State
 const state = {
-  patternText: INITIAL_PATTERN,
+  tabs: [],
+  activeTabId: 'dj-music',
+  closedBuiltinIds: [],
+  patternText: DJ_MUSIC_PATTERN,
   hookMmOverride: null,
   eyeMmOverride: null,
   stuffing: 0.85,
@@ -48,7 +111,7 @@ const state = {
   darkStudio: false,
   showEyes: true,
   showCatFace: true,
-  showSprinkles: true,
+  showSprinkles: false,
   visibleParts: {},
   colorOverrides: {},
   highlightPartId: null,
@@ -65,6 +128,7 @@ const dom = {
   sidebar: document.getElementById('sidebar'),
   toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
   openSidebarBtn: document.getElementById('openSidebarBtn'),
+  patternTabsBar: document.getElementById('patternTabsBar'),
   hookMmInput: document.getElementById('hookMmInput'),
   eyeMmInput: document.getElementById('eyeMmInput'),
   eyeLabelMm: document.getElementById('eyeLabelMm'),
@@ -252,6 +316,10 @@ function renderRoundsBreakdown() {
   if (!parsed) return;
 
   dom.roundsBreakdown.innerHTML = '';
+  if (parsed.parts.length === 0) {
+    dom.roundsBreakdown.innerHTML = '<div class="empty-state-card">Paste or write a crochet pattern above to inspect rounds and build your 3D amigurumi.</div>';
+    return;
+  }
   for (const part of parsed.parts) {
     const block = document.createElement('div');
     block.className = 'part-block';
@@ -321,6 +389,10 @@ function renderPartsList() {
   if (!parsed) return;
 
   dom.partsList.innerHTML = '';
+  if (parsed.parts.length === 0) {
+    dom.partsList.innerHTML = '<div class="empty-state-card">No parts yet. Switch to the <strong>Pattern</strong> tab and paste your crochet instructions.</div>';
+    return;
+  }
   for (const part of parsed.parts) {
     const card = document.createElement('div');
     card.className = 'part-card';
@@ -339,6 +411,7 @@ function renderPartsList() {
     `;
     top.querySelector('.part-vis-btn').addEventListener('click', () => {
       state.visibleParts[part.id] = isHidden ? true : false;
+      syncActiveTabState();
       renderPartsList();
       rebuild3DModel();
     });
@@ -346,13 +419,14 @@ function renderPartsList() {
 
     const colorsRow = document.createElement('div');
     colorsRow.className = 'part-card-colors';
-    for (const sw of SWATCH_SUGGESTIONS.slice(0, 8)) {
+    for (const sw of SWATCH_SUGGESTIONS.slice(0, 9)) {
       const btn = document.createElement('button');
       btn.className = 'swatch-mini' + (activeHex.toLowerCase() === sw.hex.toLowerCase() && state.colorOverrides[part.id] ? ' selected' : '');
       btn.style.background = sw.hex;
       btn.title = sw.name;
       btn.addEventListener('click', () => {
         state.colorOverrides[part.id] = sw.hex;
+        syncActiveTabState();
         renderPartsList();
         renderRoundsBreakdown();
         rebuild3DModel();
@@ -367,6 +441,7 @@ function renderPartsList() {
     customPicker.title = 'Custom yarn color';
     customPicker.addEventListener('input', (e) => {
       state.colorOverrides[part.id] = e.target.value;
+      syncActiveTabState();
       renderPartsList();
       renderRoundsBreakdown();
       rebuild3DModel();
@@ -379,6 +454,7 @@ function renderPartsList() {
       clr.textContent = 'Default';
       clr.addEventListener('click', () => {
         delete state.colorOverrides[part.id];
+        syncActiveTabState();
         renderPartsList();
         renderRoundsBreakdown();
         rebuild3DModel();
@@ -388,6 +464,197 @@ function renderPartsList() {
 
     card.appendChild(colorsRow);
     dom.partsList.appendChild(card);
+  }
+}
+
+function createTabRecord({ id, name, patternText, autoNamed = false }) {
+  return {
+    id,
+    name,
+    autoNamed,
+    patternText,
+    hookMmOverride: null,
+    eyeMmOverride: null,
+    stuffing: 0.85,
+    visibleParts: {},
+    colorOverrides: {},
+    showEyes: null,
+    showCatFace: null,
+    showSprinkles: null
+  };
+}
+
+function deriveShortTabName(parsed, fallbackName) {
+  if (!parsed || parsed.parts.length === 0) return fallbackName;
+  let candidate = parsed.title && parsed.title !== 'Custom Crochet Pattern'
+    ? parsed.title
+    : parsed.parts[0].name;
+  candidate = candidate
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\b(?:amigurumi|crochet|pattern)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!candidate) return fallbackName;
+  return candidate.length > 20 ? `${candidate.slice(0, 19).trim()}…` : candidate;
+}
+
+function getActiveTab() {
+  return state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0] || null;
+}
+
+function saveTabsToStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      activeTabId: state.activeTabId,
+      closedBuiltinIds: state.closedBuiltinIds,
+      tabs: state.tabs
+    }));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+function syncActiveTabState() {
+  const tab = getActiveTab();
+  if (!tab) return;
+  tab.patternText = state.patternText;
+  tab.hookMmOverride = state.hookMmOverride;
+  tab.eyeMmOverride = state.eyeMmOverride;
+  tab.stuffing = state.stuffing;
+  tab.visibleParts = { ...state.visibleParts };
+  tab.colorOverrides = { ...state.colorOverrides };
+  saveTabsToStorage();
+}
+
+function switchSidebarTab(tabKey) {
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    const active = b.dataset.tab === tabKey;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('.tab-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `tab-${tabKey}`);
+  });
+}
+
+function renderPatternTabs() {
+  if (!dom.patternTabsBar) return;
+  dom.patternTabsBar.innerHTML = '';
+
+  for (const tab of state.tabs) {
+    const isActive = tab.id === state.activeTabId;
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'pattern-tab-pill' + (isActive ? ' active' : '');
+    pill.setAttribute('role', 'tab');
+    pill.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    pill.title = tab.name;
+
+    const label = document.createElement('span');
+    label.className = 'pattern-tab-label';
+    label.textContent = tab.name;
+    pill.appendChild(label);
+
+    if (state.tabs.length > 1) {
+      const closeBtn = document.createElement('span');
+      closeBtn.className = 'pattern-tab-close';
+      closeBtn.textContent = '×';
+      closeBtn.title = `Close ${tab.name}`;
+      closeBtn.setAttribute('role', 'button');
+      closeBtn.setAttribute('aria-label', `Close ${tab.name}`);
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closePatternTab(tab.id);
+      });
+      pill.appendChild(closeBtn);
+    }
+
+    pill.addEventListener('click', () => {
+      if (tab.id !== state.activeTabId) {
+        selectPatternTab(tab.id);
+      }
+    });
+    dom.patternTabsBar.appendChild(pill);
+  }
+
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'pattern-tab-add';
+  addBtn.textContent = '+ New';
+  addBtn.title = 'Add a new pattern tab';
+  addBtn.addEventListener('click', addNewPatternTab);
+  dom.patternTabsBar.appendChild(addBtn);
+}
+
+function applyTabToState(tab, reframeCamera = true) {
+  stopAnimation();
+  state.activeTabId = tab.id;
+  state.patternText = tab.patternText || '';
+  state.hookMmOverride = tab.hookMmOverride ?? null;
+  state.eyeMmOverride = tab.eyeMmOverride ?? null;
+  state.stuffing = typeof tab.stuffing === 'number' ? tab.stuffing : 0.85;
+  state.visibleParts = { ...(tab.visibleParts || {}) };
+  state.colorOverrides = { ...(tab.colorOverrides || {}) };
+  dom.patternEditor.value = state.patternText;
+
+  const pct = Math.round(state.stuffing * 100);
+  dom.stuffingSlider.value = String(pct);
+  dom.stuffingReadout.textContent = `${pct}%`;
+
+  const tempParsed = parseCrochetPattern(state.patternText);
+  state.showSprinkles = typeof tab.showSprinkles === 'boolean' ? tab.showSprinkles : tempParsed.enableSprinkles;
+  state.showCatFace = typeof tab.showCatFace === 'boolean' ? tab.showCatFace : tempParsed.enableCatFace;
+  state.showEyes = typeof tab.showEyes === 'boolean' ? tab.showEyes : tempParsed.parts.some((p) => p.role === 'head');
+  dom.toggleSprinkles.checked = state.showSprinkles;
+  dom.toggleCatFace.checked = state.showCatFace;
+  dom.toggleEyes.checked = state.showEyes;
+
+  updatePatternPipeline(true);
+  renderPatternTabs();
+  saveTabsToStorage();
+  if (reframeCamera) setCameraView('threeQuarter');
+}
+
+function selectPatternTab(tabId) {
+  syncActiveTabState();
+  const next = state.tabs.find((t) => t.id === tabId);
+  if (next) applyTabToState(next, true);
+}
+
+function addNewPatternTab() {
+  syncActiveTabState();
+  let nextNum = state.tabs.length + 1;
+  while (state.tabs.some((t) => t.name === `Pattern ${nextNum}`)) {
+    nextNum++;
+  }
+  const newTab = createTabRecord({
+    id: `pattern_${Date.now()}`,
+    name: `Pattern ${nextNum}`,
+    patternText: '',
+    autoNamed: true
+  });
+  state.tabs.push(newTab);
+  applyTabToState(newTab, true);
+  switchSidebarTab('pattern');
+  dom.patternEditor.focus();
+}
+
+function closePatternTab(tabId) {
+  if (state.tabs.length <= 1) return;
+  const idx = state.tabs.findIndex((t) => t.id === tabId);
+  if (idx < 0) return;
+
+  if (BUILTIN_TABS.some((b) => b.id === tabId) && !state.closedBuiltinIds.includes(tabId)) {
+    state.closedBuiltinIds.push(tabId);
+  }
+  state.tabs.splice(idx, 1);
+
+  if (state.activeTabId === tabId) {
+    const nextTab = state.tabs[Math.min(idx, state.tabs.length - 1)];
+    applyTabToState(nextTab, true);
+  } else {
+    renderPatternTabs();
+    saveTabsToStorage();
   }
 }
 
@@ -406,6 +673,29 @@ function updatePatternPipeline(resetTimeline = true) {
   state.parsed = parsed;
   state.assembled = assembled;
 
+  const activeTab = getActiveTab();
+  if (activeTab) {
+    if (activeTab.autoNamed && parsed.parts.length > 0) {
+      const derived = deriveShortTabName(parsed, activeTab.name);
+      if (derived !== activeTab.name) {
+        activeTab.name = derived;
+        renderPatternTabs();
+      }
+    }
+    if (activeTab.showSprinkles === null) {
+      state.showSprinkles = parsed.enableSprinkles;
+      dom.toggleSprinkles.checked = state.showSprinkles;
+    }
+    if (activeTab.showCatFace === null) {
+      state.showCatFace = parsed.enableCatFace;
+      dom.toggleCatFace.checked = state.showCatFace;
+    }
+    if (activeTab.showEyes === null) {
+      state.showEyes = parsed.parts.some((p) => p.role === 'head');
+      dom.toggleEyes.checked = state.showEyes;
+    }
+  }
+
   rebuildTimeline(assembled);
   if (resetTimeline) {
     state.maxGlobalRound = state.totalTimelineRounds;
@@ -414,18 +704,25 @@ function updatePatternPipeline(resetTimeline = true) {
   }
 
   // Update specs bar
-  const hCm = (assembled.dimensionsMm.height / 10).toFixed(1);
-  const wCm = (assembled.dimensionsMm.width / 10).toFixed(1);
-  dom.sizeReadout.textContent = `${hCm}×${wCm}cm`;
-  dom.stitchReadout.textContent = `${parsed.stats.totalStitches}`;
+  if (parsed.parts.length === 0) {
+    dom.sizeReadout.textContent = '—';
+    dom.stitchReadout.textContent = '0';
+    dom.validationBadge.className = 'status-pill ok';
+    dom.validationBadge.textContent = 'Ready · paste a pattern';
+  } else {
+    const hCm = (assembled.dimensionsMm.height / 10).toFixed(1);
+    const wCm = (assembled.dimensionsMm.width / 10).toFixed(1);
+    dom.sizeReadout.textContent = `${hCm}×${wCm}cm`;
+    dom.stitchReadout.textContent = `${parsed.stats.totalStitches}`;
 
-  const { errors, warnings, totalRounds } = parsed.stats;
-  dom.validationBadge.className = 'status-pill ' + (errors > 0 ? 'error' : warnings > 0 ? 'warn' : 'ok');
-  dom.validationBadge.textContent = errors > 0
-    ? `${errors} count error${errors > 1 ? 's' : ''}`
-    : warnings > 0
-      ? `${warnings} warning${warnings > 1 ? 's' : ''} · ${totalRounds}R`
-      : `Valid · ${totalRounds} rounds`;
+    const { errors, warnings, totalRounds } = parsed.stats;
+    dom.validationBadge.className = 'status-pill ' + (errors > 0 ? 'error' : warnings > 0 ? 'warn' : 'ok');
+    dom.validationBadge.textContent = errors > 0
+      ? `${errors} count error${errors > 1 ? 's' : ''}`
+      : warnings > 0
+        ? `${warnings} warning${warnings > 1 ? 's' : ''} · ${totalRounds}R`
+        : `Valid · ${totalRounds} rounds`;
+  }
 
   syncScrubberUI();
   renderRoundsBreakdown();
@@ -433,29 +730,43 @@ function updatePatternPipeline(resetTimeline = true) {
   rebuild3DModel();
 }
 
-function initInitialPattern() {
-  stopAnimation();
-  state.patternText = INITIAL_PATTERN;
-  state.hookMmOverride = null;
-  state.eyeMmOverride = null;
-  state.visibleParts = {};
-  state.colorOverrides = {};
-  dom.patternEditor.value = INITIAL_PATTERN;
+function initPatternTabs() {
+  let loaded = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) loaded = JSON.parse(raw);
+  } catch {
+    loaded = null;
+  }
 
-  const tempParsed = parseCrochetPattern(INITIAL_PATTERN);
-  state.showSprinkles = tempParsed.enableSprinkles;
-  state.showCatFace = tempParsed.enableCatFace;
-  state.showEyes = tempParsed.parts.some((p) => p.role === 'head');
-  dom.toggleSprinkles.checked = state.showSprinkles;
-  dom.toggleCatFace.checked = state.showCatFace;
-  dom.toggleEyes.checked = state.showEyes;
+  if (loaded && Array.isArray(loaded.tabs) && loaded.tabs.length > 0) {
+    state.tabs = loaded.tabs.map((t) => createTabRecord(t));
+    for (let i = 0; i < loaded.tabs.length; i++) {
+      Object.assign(state.tabs[i], loaded.tabs[i]);
+    }
+    state.closedBuiltinIds = Array.isArray(loaded.closedBuiltinIds) ? loaded.closedBuiltinIds : [];
+    state.activeTabId = loaded.activeTabId || state.tabs[0].id;
 
-  updatePatternPipeline(true);
-  setCameraView('threeQuarter');
+    // Ensure newly added built-in tabs (like DJ Music) appear if not explicitly closed
+    for (const builtin of BUILTIN_TABS) {
+      if (!state.tabs.some((t) => t.id === builtin.id) && !state.closedBuiltinIds.includes(builtin.id)) {
+        state.tabs.push(createTabRecord(builtin));
+        state.activeTabId = builtin.id;
+      }
+    }
+  } else {
+    state.tabs = BUILTIN_TABS.map((b) => createTabRecord(b));
+    state.closedBuiltinIds = [];
+    state.activeTabId = 'dj-music';
+  }
+
+  const startTab = getActiveTab();
+  applyTabToState(startTab, true);
 }
 
 function setCameraView(mode) {
-  const h = state.assembled ? state.assembled.dimensionsMm.height : 72;
+  const rawH = state.assembled ? state.assembled.dimensionsMm.height : 0;
+  const h = rawH > 0 ? rawH : 72;
   const centerY = Math.max(20, h * 0.48);
   const dist = Math.max(120, h * 2.35);
 
@@ -504,23 +815,17 @@ function toggleAnimation() {
 
 // Wire Events
 document.querySelectorAll('.tab-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach((b) => {
-      b.classList.remove('active');
-      b.setAttribute('aria-selected', 'false');
-    });
-    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-    btn.classList.add('active');
-    btn.setAttribute('aria-selected', 'true');
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-  });
+  btn.addEventListener('click', () => switchSidebarTab(btn.dataset.tab));
 });
 
 let editDebounce = null;
 dom.patternEditor.addEventListener('input', () => {
   state.patternText = dom.patternEditor.value;
   clearTimeout(editDebounce);
-  editDebounce = setTimeout(() => updatePatternPipeline(true), 220);
+  editDebounce = setTimeout(() => {
+    updatePatternPipeline(true);
+    syncActiveTabState();
+  }, 220);
 });
 
 document.querySelectorAll('#quickChips .chip-btn').forEach((btn) => {
@@ -534,6 +839,7 @@ document.querySelectorAll('#quickChips .chip-btn').forEach((btn) => {
     el.selectionStart = el.selectionEnd = start + snippet.length;
     state.patternText = el.value;
     updatePatternPipeline(true);
+    syncActiveTabState();
   });
 });
 
@@ -542,6 +848,7 @@ dom.hookMmInput.addEventListener('input', () => {
   if (v >= 1 && v <= 15) {
     state.hookMmOverride = v;
     updatePatternPipeline(false);
+    syncActiveTabState();
   }
 });
 
@@ -550,19 +857,29 @@ dom.eyeMmInput.addEventListener('input', () => {
   if (v >= 2 && v <= 30) {
     state.eyeMmOverride = v;
     updatePatternPipeline(false);
+    syncActiveTabState();
   }
 });
 
 dom.toggleEyes.addEventListener('change', (e) => {
   state.showEyes = e.target.checked;
+  const tab = getActiveTab();
+  if (tab) tab.showEyes = state.showEyes;
+  saveTabsToStorage();
   rebuild3DModel();
 });
 dom.toggleCatFace.addEventListener('change', (e) => {
   state.showCatFace = e.target.checked;
+  const tab = getActiveTab();
+  if (tab) tab.showCatFace = state.showCatFace;
+  saveTabsToStorage();
   rebuild3DModel();
 });
 dom.toggleSprinkles.addEventListener('change', (e) => {
   state.showSprinkles = e.target.checked;
+  const tab = getActiveTab();
+  if (tab) tab.showSprinkles = state.showSprinkles;
+  saveTabsToStorage();
   rebuild3DModel();
 });
 dom.stuffingSlider.addEventListener('input', (e) => {
@@ -570,11 +887,13 @@ dom.stuffingSlider.addEventListener('input', (e) => {
   state.stuffing = val / 100;
   dom.stuffingReadout.textContent = `${val}%`;
   updatePatternPipeline(false);
+  syncActiveTabState();
 });
 
 dom.resetColorsBtn.addEventListener('click', () => {
   state.colorOverrides = {};
   state.visibleParts = {};
+  syncActiveTabState();
   renderPartsList();
   renderRoundsBreakdown();
   rebuild3DModel();
@@ -683,6 +1002,6 @@ function animate() {
 }
 
 // Initialize App
-initInitialPattern();
+initPatternTabs();
 handleResize();
 animate();
