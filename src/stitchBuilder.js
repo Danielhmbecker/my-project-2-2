@@ -429,12 +429,22 @@ function buildTopologyGraphGroup(profile, direction, maxRoundCount) {
     const ringFrac = rings.length > 1 ? k / (rings.length - 1) : 0;
     const stitches = ring.round.stitches;
     const N = stitches.length;
-    const baseAngle = (k * 0.41) % (Math.PI * 2);
+    let baseAngle = (k * 0.41) % (Math.PI * 2);
+    if (ring.round.isCorset) {
+      const firstDc = stitches.indexOf('dc');
+      const lastDc = firstDc >= 0 ? (() => {
+        let end = firstDc;
+        while (end + 1 < N && stitches[end + 1] === 'dc') end++;
+        return end;
+      })() : -1;
+      const centerIdx = firstDc >= 0 ? 0.5 * (firstDc + lastDc) : N * 0.25;
+      baseAngle = Math.PI / 2 - ((centerIdx + 0.5) / N) * Math.PI * 2;
+    }
 
     const curNodes = [];
     for (let j = 0; j < N; j++) {
       const theta = baseAngle + ((j + 0.5) / N) * Math.PI * 2;
-      const ev = evalRingPoint(ry.r, ry.y, ry.ox, ry.oz, theta, profile, ringFrac);
+      const ev = evalRingPoint(ry.r, ry.y + corsetDeltaY(theta, ring.corsetBoost), ry.ox, ry.oz, theta, profile, ringFrac);
       const p = new THREE.Vector3(ev.x, ev.y, ev.z);
       const st = stitches[j];
       const key = st.includes('inc') ? 'inc' : st.includes('dec') ? 'dec' : st.startsWith('hdc') ? 'hdc' : st.startsWith('dc') ? 'dc' : 'sc';
@@ -713,11 +723,19 @@ function buildFaceAndSprinkles(assembled, materials, options) {
       eyeMesh.castShadow = true;
       eyeHolder.add(eyeMesh);
 
-      // Tiny crisp kawaii catchlight dot
+      // Tiny crisp kawaii catchlight dot (plus secondary sparkle on kawaii safety eyes)
       const glintMain = new THREE.Mesh(glintGeo, materials.eyeSpecularMaterial);
       glintMain.position.set(-eyeRadius * 0.28 * sign * -1, eyeRadius * 0.28, eyeRadius * 0.64);
       glintMain.scale.set(1, 1, 0.45);
       eyeHolder.add(glintMain);
+
+      if (face.kawaiiEyes) {
+        const glintSubGeo = new THREE.SphereGeometry(eyeRadius * 0.115, 10, 8);
+        const glintSub = new THREE.Mesh(glintSubGeo, materials.eyeSpecularMaterial);
+        glintSub.position.set(eyeRadius * 0.22 * sign * -1, -eyeRadius * 0.22, eyeRadius * 0.65);
+        glintSub.scale.set(1, 1, 0.45);
+        eyeHolder.add(glintSub);
+      }
 
       // White thread conjunctiva arc hugging the outer-lower side of each eye
       // Note: inside eyeHolder (looking outward along +Z), local -X is outward for Left eye (sign=-1) and +X is outward for Right eye (sign=+1)
@@ -764,14 +782,37 @@ function buildFaceAndSprinkles(assembled, materials, options) {
     }
   }
 
-  // 2. Kawaii Cat Nose, :3 Mouth & Blush Cheeks
+  // 2. Kawaii Cat Nose (heart-shaped or classic oval), :3 Mouth & Blush Cheeks
   if (options.showCatFace) {
     const noseMat = materials.getYarnMaterial(face.noseColor || '#ee789c');
-    const noseGeo = new THREE.SphereGeometry(1.75, 16, 12);
-    const nose = new THREE.Mesh(noseGeo, noseMat);
-    nose.position.set(face.nosePos[0], face.nosePos[1], face.nosePos[2]);
-    nose.scale.set(1.25, 0.85, 0.65);
-    detailsGroup.add(nose);
+    if (face.noseShape === 'heart') {
+      const hs = new THREE.Shape();
+      hs.moveTo(0, -1.45);
+      hs.bezierCurveTo(1.75, -0.25, 2.25, 1.25, 1.12, 1.80);
+      hs.bezierCurveTo(0.45, 2.10, 0.05, 1.50, 0, 1.08);
+      hs.bezierCurveTo(-0.05, 1.50, -0.45, 2.10, -1.12, 1.80);
+      hs.bezierCurveTo(-2.25, 1.25, -1.75, -0.25, 0, -1.45);
+      const heartGeo = new THREE.ExtrudeGeometry(hs, {
+        depth: 0.65,
+        bevelEnabled: true,
+        bevelThickness: 0.42,
+        bevelSize: 0.38,
+        bevelSegments: 3,
+        curveSegments: 10
+      });
+      heartGeo.center();
+      const nose = new THREE.Mesh(heartGeo, noseMat);
+      nose.position.set(face.nosePos[0], face.nosePos[1], face.nosePos[2] + 0.15);
+      nose.scale.set(0.95, 0.95, 0.85);
+      nose.castShadow = true;
+      detailsGroup.add(nose);
+    } else {
+      const noseGeo = new THREE.SphereGeometry(1.75, 16, 12);
+      const nose = new THREE.Mesh(noseGeo, noseMat);
+      nose.position.set(face.nosePos[0], face.nosePos[1], face.nosePos[2]);
+      nose.scale.set(1.25, 0.85, 0.65);
+      detailsGroup.add(nose);
+    }
 
     const threadMat = materials.getYarnMaterial('#3a2a28');
     const mx = face.mouthPos[0];
@@ -911,6 +952,332 @@ function buildFlowersGroup(flowers, materials, exploded) {
 }
 
 /**
+ * Build 3D crocheted 5-pointed yarn star / starfish accessory sewn to head or chest from Assembly & Details.
+ */
+function buildStarsGroup(stars, materials, exploded) {
+  const group = new THREE.Group();
+  if (!stars || stars.length === 0) return group;
+
+  for (const st of stars) {
+    const holder = new THREE.Group();
+    const s = st.scale || 1.0;
+    const ex = exploded && st.explodedOffset ? st.explodedOffset : [0, 0, 0];
+    holder.position.set(st.position[0] + ex[0], st.position[1] + ex[1], st.position[2] + ex[2]);
+
+    const up = new THREE.Vector3(0, 0, 1);
+    const norm = new THREE.Vector3(st.normal[0], st.normal[1], st.normal[2]).normalize();
+    holder.quaternion.setFromUnitVectors(up, norm);
+
+    const starMat = materials.getYarnMaterial(st.color.hex);
+    const rayGeos = [];
+    const numArms = 5;
+    const rOuter = 5.4 * s;
+    const rInner = 2.35 * s;
+
+    for (let p = 0; p < numArms; p++) {
+      const a0 = (p / numArms) * Math.PI * 2 + Math.PI / 2;
+      const aNext = ((p + 1) / numArms) * Math.PI * 2 + Math.PI / 2;
+      const aValley = 0.5 * (a0 + aNext);
+      const aPrevValley = aValley - (Math.PI * 2) / numArms;
+
+      // Plump yarn arm outline from valley -> rounded tip -> next valley
+      rayGeos.push(createStrandTube([
+        [Math.cos(aPrevValley) * rInner, Math.sin(aPrevValley) * rInner, 0.45 * s],
+        [Math.cos(a0) * rOuter * 0.68, Math.sin(a0) * rOuter * 0.68, 0.85 * s],
+        [Math.cos(a0) * rOuter, Math.sin(a0) * rOuter, 0.55 * s],
+        [Math.cos(aValley) * rInner, Math.sin(aValley) * rInner, 0.45 * s]
+      ], 0.96 * s, 12, 6));
+
+      // Center-to-tip crochet puff rib
+      rayGeos.push(createStrandTube([
+        [0, 0, 0.75 * s],
+        [Math.cos(a0) * rOuter * 0.52, Math.sin(a0) * rOuter * 0.52, 1.05 * s],
+        [Math.cos(a0) * rOuter * 0.88, Math.sin(a0) * rOuter * 0.88, 0.65 * s]
+      ], 0.92 * s, 8, 6));
+    }
+
+    const starMesh = new THREE.Mesh(mergeGeometriesSimple(rayGeos), starMat);
+    starMesh.castShadow = true;
+    starMesh.receiveShadow = true;
+    holder.add(starMesh);
+
+    const centerPuff = new THREE.Mesh(new THREE.SphereGeometry(2.2 * s, 16, 12), starMat);
+    centerPuff.position.set(0, 0, 0.65 * s);
+    centerPuff.scale.set(1, 1, 0.58);
+    centerPuff.castShadow = true;
+    holder.add(centerPuff);
+
+    group.add(holder);
+  }
+
+  return group;
+}
+
+/**
+ * Build flat 3-row sc + scalloped shell-edged Hair/Copete bangs strip hugging the front forehead of the head.
+ */
+function buildHairCopeteGroup(
+  inst,
+  visibleRounds,
+  viewMode,
+  materials,
+  stitchTemplates,
+  overrideHex,
+  isPartHighlighted,
+  highlightRoundNum,
+  activeStepRoundNum
+) {
+  const group = new THREE.Group();
+  const profile = inst.profile;
+  const host = profile.hairHost;
+  const dims = profile.dims;
+  const rings = profile.rings;
+  const visibleCount = Math.min(rings.length, visibleRounds);
+  if (!host || !host.rings || host.rings.length < 4 || visibleCount === 0) return group;
+
+  const evalForehead = (ringPosFloat, az, radialPad) => {
+    const maxI = host.rings.length - 1;
+    const clamped = Math.max(0, Math.min(maxI - 0.001, ringPosFloat));
+    const idx0 = Math.floor(clamped);
+    const idx1 = Math.min(maxI, idx0 + 1);
+    const f = clamped - idx0;
+    const rg0 = host.rings[idx0];
+    const rg1 = host.rings[idx1];
+    const r = THREE.MathUtils.lerp(rg0.r, rg1.r, f) + radialPad;
+    const yLocal = THREE.MathUtils.lerp(rg0.y, rg1.y, f);
+    const wy = host.direction === 'down' ? host.minY + (host.height - yLocal) : host.minY + yLocal;
+    return new THREE.Vector3(Math.sin(az) * r * host.sx, wy, Math.cos(az) * r * host.sz);
+  };
+
+  const baseHex = overrideHex || rings[0].round.color.hex;
+  const baseCol = new THREE.Color(baseHex);
+  const stripRows = rings.filter((rg) => !rg.round.isShellEdge).length;
+  const visStripRows = Math.min(stripRows, visibleCount);
+  const showShells = visibleCount > stripRows && rings[stripRows]?.round.isShellEdge;
+  const azHalf = 0.56;
+  const padBase = dims.yarnRadius * 0.95;
+
+  if (viewMode === 'topology') {
+    const pts = [];
+    const edges = [];
+    let prevRowPts = [];
+    const ringStep = 0.88;
+    for (let r = 0; r < visStripRows; r++) {
+      const N = rings[r].round.stitches.length;
+      const rFloat = 1.65 + (r + 0.5) * ringStep;
+      const curRowPts = [];
+      for (let j = 0; j < N; j++) {
+        const az = THREE.MathUtils.lerp(-azHalf, azHalf, (j + 0.5) / N);
+        const p = evalForehead(rFloat, az, padBase + 0.5);
+        curRowPts.push(p);
+        pts.push({ p, col: new THREE.Color('#2bb5b0') });
+        if (j > 0) edges.push(curRowPts[j - 1], p);
+        if (prevRowPts[j]) edges.push(prevRowPts[j], p);
+      }
+      prevRowPts = curRowPts;
+    }
+    if (showShells) {
+      const shellCount = rings[stripRows].round.shellMeta?.shellCount || 3;
+      const shellEdgeR = 1.65 + stripRows * ringStep;
+      for (let s = 0; s < shellCount; s++) {
+        const azCenter = THREE.MathUtils.lerp(-azHalf * 0.72, azHalf * 0.72, shellCount > 1 ? s / (shellCount - 1) : 0.5);
+        const anchor = evalForehead(shellEdgeR, azCenter, padBase + 0.5);
+        pts.push({ p: anchor, col: new THREE.Color('#db3c89') });
+        for (let k = 0; k < 5; k++) {
+          const fanFrac = (k - 2) / 2;
+          const pFan = evalForehead(shellEdgeR + (1.35 - Math.abs(fanFrac) * 0.35), azCenter + fanFrac * 0.16, padBase + 0.7);
+          pts.push({ p: pFan, col: new THREE.Color(k === 0 || k === 4 ? '#8d64c2' : '#5d9be0') });
+          edges.push(anchor, pFan);
+        }
+      }
+    }
+    const nodeGeo = new THREE.SphereGeometry(0.65, 8, 8);
+    const nodeMesh = new THREE.InstancedMesh(nodeGeo, new THREE.MeshStandardMaterial({ roughness: 0.35 }), pts.length);
+    const dm = new THREE.Matrix4();
+    for (let i = 0; i < pts.length; i++) {
+      dm.makeTranslation(pts[i].p.x, pts[i].p.y, pts[i].p.z);
+      nodeMesh.setMatrixAt(i, dm);
+      nodeMesh.setColorAt(i, pts[i].col);
+    }
+    nodeMesh.instanceMatrix.needsUpdate = true;
+    if (nodeMesh.instanceColor) nodeMesh.instanceColor.needsUpdate = true;
+    group.add(nodeMesh);
+
+    const lArr = new Float32Array(edges.length * 3);
+    for (let i = 0; i < edges.length; i++) {
+      lArr[i * 3] = edges[i].x;
+      lArr[i * 3 + 1] = edges[i].y;
+      lArr[i * 3 + 2] = edges[i].z;
+    }
+    const lGeo = new THREE.BufferGeometry();
+    lGeo.setAttribute('position', new THREE.BufferAttribute(lArr, 3));
+    group.add(new THREE.LineSegments(lGeo, new THREE.LineBasicMaterial({ color: '#63d2cb' })));
+    return group;
+  }
+
+  // Smooth plush / inner backing surface covering rows 1..visStripRows + optional shell fringe
+  const ringStep = 0.88;
+  const shellCount = rings[stripRows]?.round.shellMeta?.shellCount || 3;
+  const rowsSegs = visStripRows * 4 + (showShells ? 6 : 0);
+  const colsSegs = 30;
+  const positions = new Float32Array((rowsSegs + 1) * (colsSegs + 1) * 3);
+  const uvs = new Float32Array((rowsSegs + 1) * (colsSegs + 1) * 2);
+  const indices = [];
+
+  for (let rv = 0; rv <= rowsSegs; rv++) {
+    const vFrac = rv / Math.max(1, rowsSegs);
+    for (let cv = 0; cv <= colsSegs; cv++) {
+      const uFrac = cv / colsSegs;
+      const az = THREE.MathUtils.lerp(-azHalf, azHalf, uFrac);
+      const baseEnd = 1.65 + visStripRows * ringStep;
+      let rFloat = THREE.MathUtils.lerp(1.65, baseEnd, vFrac);
+      if (showShells) {
+        const shellStartFrac = (visStripRows * 4) / rowsSegs;
+        if (vFrac <= shellStartFrac) {
+          rFloat = THREE.MathUtils.lerp(1.65, baseEnd, vFrac / Math.max(0.01, shellStartFrac));
+        } else {
+          const sLocal = (vFrac - shellStartFrac) / Math.max(0.01, 1 - shellStartFrac);
+          const scallopArch = Math.abs(Math.sin(uFrac * shellCount * Math.PI));
+          rFloat = baseEnd + sLocal * (0.25 + 1.15 * Math.pow(scallopArch, 0.72));
+        }
+      }
+      const pad = viewMode === 'stitches' ? padBase * 0.55 : padBase + 0.55;
+      const p = evalForehead(rFloat, az, pad);
+      const idx = rv * (colsSegs + 1) + cv;
+      positions[idx * 3] = p.x;
+      positions[idx * 3 + 1] = p.y;
+      positions[idx * 3 + 2] = p.z;
+      uvs[idx * 2] = uFrac * 3;
+      uvs[idx * 2 + 1] = vFrac * 2;
+    }
+  }
+  for (let rv = 0; rv < rowsSegs; rv++) {
+    for (let cv = 0; cv < colsSegs; cv++) {
+      const a = rv * (colsSegs + 1) + cv;
+      const b = a + 1;
+      const c = (rv + 1) * (colsSegs + 1) + cv;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const surfGeo = new THREE.BufferGeometry();
+  surfGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  surfGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  surfGeo.setIndex(indices);
+  surfGeo.computeVertexNormals();
+
+  if (viewMode === 'smooth') {
+    const smoothMat = materials.getYarnMaterial(baseHex, isPartHighlighted);
+    smoothMat.side = THREE.DoubleSide;
+    const mesh = new THREE.Mesh(surfGeo, smoothMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return group;
+  }
+
+  const coreMat = materials.getYarnMaterial(baseCol.clone().multiplyScalar(0.75).getStyle(), false);
+  coreMat.side = THREE.DoubleSide;
+  const backingMesh = new THREE.Mesh(surfGeo, coreMat);
+  backingMesh.castShadow = true;
+  group.add(backingMesh);
+
+  // Yarn Stitches mode: place real sc stitch rows + fanned hdc/dc shell arches!
+  const scItems = [];
+  const hdcItems = [];
+  const stitchBaseMat = materials.getYarnMaterial('#ffffff', false);
+
+  const colorForRound = (rdNum) => {
+    const col = baseCol.clone();
+    if (isPartHighlighted && (highlightRoundNum === null || rdNum === highlightRoundNum)) {
+      col.lerp(new THREE.Color('#fff5cc'), 0.42);
+    } else if (highlightRoundNum !== null && isPartHighlighted && rdNum !== highlightRoundNum) {
+      col.multiplyScalar(0.65);
+    } else if (activeStepRoundNum !== null && rdNum === activeStepRoundNum) {
+      col.lerp(new THREE.Color('#fff6cc'), 0.36);
+    }
+    return col;
+  };
+
+  for (let r = 0; r < visStripRows; r++) {
+    const rd = rings[r].round;
+    const N = rd.stitches.length;
+    const rTop = 1.65 + r * ringStep;
+    const rBot = 1.65 + (r + 1) * ringStep;
+    const col = colorForRound(rd.roundNum);
+
+    for (let j = 0; j < N; j++) {
+      const az = THREE.MathUtils.lerp(-azHalf * 0.92, azHalf * 0.92, (j + 0.5) / N);
+      const pTop = evalForehead(rTop, az, padBase);
+      const pBot = evalForehead(rBot, az, padBase);
+      const pLeft = evalForehead((rTop + rBot) * 0.5, az - 0.06, padBase);
+      const pRight = evalForehead((rTop + rBot) * 0.5, az + 0.06, padBase);
+
+      const yAxis = pBot.clone().sub(pTop);
+      const stH = Math.max(dims.sc * 0.72, yAxis.length());
+      yAxis.normalize();
+      const zAxis = new THREE.Vector3(Math.sin(az) / host.sx, 0.38, Math.cos(az) / host.sz).normalize();
+      zAxis.addScaledVector(yAxis, -zAxis.dot(yAxis)).normalize();
+      const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+      const ringW = Math.max(dims.width * 0.88, (azHalf * 2 * 22) / N);
+
+      const mat = new THREE.Matrix4().makeBasis(
+        xAxis.multiplyScalar(ringW),
+        yAxis.multiplyScalar(stH * 1.04),
+        zAxis.multiplyScalar(dims.yarnRadius * 2.15)
+      );
+      mat.setPosition(pTop);
+      scItems.push({ matrix: mat, color: col });
+    }
+  }
+
+  if (showShells) {
+    const rd = rings[stripRows].round;
+    const col = colorForRound(rd.roundNum);
+    const shellEdgeR = 1.65 + stripRows * ringStep;
+    for (let s = 0; s < shellCount; s++) {
+      const azCenter = THREE.MathUtils.lerp(-azHalf * 0.72, azHalf * 0.72, shellCount > 1 ? s / (shellCount - 1) : 0.5);
+      const pAnchor = evalForehead(shellEdgeR, azCenter, padBase + 0.15);
+      const fanAngles = [-0.15, -0.075, 0, 0.075, 0.15];
+      const fanRadii = [0.95, 1.32, 1.48, 1.32, 0.95];
+      for (let k = 0; k < fanAngles.length; k++) {
+        const pTip = evalForehead(shellEdgeR + fanRadii[k], azCenter + fanAngles[k], padBase + 0.28);
+        const yAxis = pTip.clone().sub(pAnchor);
+        const stH = Math.max(dims.hdc * 0.78, yAxis.length());
+        yAxis.normalize();
+        const zAxis = new THREE.Vector3(Math.sin(azCenter + fanAngles[k]), 0.25, Math.cos(azCenter + fanAngles[k])).normalize();
+        zAxis.addScaledVector(yAxis, -zAxis.dot(yAxis)).normalize();
+        const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+
+        const mat = new THREE.Matrix4().makeBasis(
+          xAxis.multiplyScalar(dims.width * 0.78),
+          yAxis.multiplyScalar(stH * 1.06),
+          zAxis.multiplyScalar(dims.yarnRadius * 2.05)
+        );
+        mat.setPosition(pAnchor);
+        hdcItems.push({ matrix: mat, color: col });
+      }
+    }
+  }
+
+  for (const [tplKey, list] of [['sc', scItems], ['hdc', hdcItems]]) {
+    if (list.length === 0) continue;
+    const mesh = new THREE.InstancedMesh(stitchTemplates[tplKey], stitchBaseMat, list.length);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    for (let i = 0; i < list.length; i++) {
+      mesh.setMatrixAt(i, list[i].matrix);
+      mesh.setColorAt(i, list[i].color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  return group;
+}
+
+/**
  * Main scene builder: constructs a rich, inspectable 3D Three.js Group for the entire assembled amigurumi.
  */
 export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates, options = {}) {
@@ -964,21 +1331,57 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
 
     if (inst.part.isScallop) {
       partGroup.add(buildScallopTrimGroup(inst, viewMode, materials, overrideHex, isPartHighlighted || stepRoundForInst !== null));
+    } else if (inst.part.role === 'hair') {
+      partGroup.add(buildHairCopeteGroup(
+        inst,
+        partVisibleRounds,
+        viewMode,
+        materials,
+        stitchTemplates,
+        overrideHex,
+        isPartHighlighted,
+        highlightRoundNum,
+        stepRoundForInst
+      ));
     } else if (inst.profile.bilobed) {
       const bi = inst.profile.bilobed;
       const lobeVis = Math.min(bi.joinIdx, partVisibleRounds);
       const baseVis = Math.max(0, partVisibleRounds - bi.joinIdx);
 
-      // Two rounded wing lobes at y = baseHeight (R1..R4), joining seamlessly into R5 Union Round!
-      if (lobeVis > 0) {
-        for (const sideX of [-bi.lobeOffsetX, bi.lobeOffsetX]) {
-          const lobeGroup = new THREE.Group();
-          lobeGroup.position.set(sideX, bi.baseHeight - 0.5, 0);
+      if (bi.orientation === 'bottom-up') {
+        // Two mermaid tail fins at y = 0 (R1..R6), curving together and joining upward into R7..R26!
+        if (lobeVis > 0) {
+          for (const [sideX, lobeProf] of [
+            [-bi.lobeOffsetX, bi.lobeProfileLeft || bi.lobeProfile],
+            [bi.lobeOffsetX, bi.lobeProfileRight || bi.lobeProfile]
+          ]) {
+            const lobeGroup = new THREE.Group();
+            lobeGroup.position.set(sideX, 0, 0);
+            populateProfileVisuals(
+              lobeGroup,
+              lobeProf,
+              'up',
+              lobeVis,
+              viewMode,
+              materials,
+              stitchTemplates,
+              overrideHex,
+              isPartHighlighted,
+              highlightRoundNum,
+              stepRoundForInst
+            );
+            partGroup.add(lobeGroup);
+          }
+        }
+
+        if (baseVis > 0) {
+          const baseGroup = new THREE.Group();
+          baseGroup.position.set(0, Math.max(0, bi.lobeHeight - 0.8), 0);
           populateProfileVisuals(
-            lobeGroup,
-            bi.lobeProfile,
-            'down',
-            lobeVis,
+            baseGroup,
+            bi.baseProfile,
+            'up',
+            baseVis,
             viewMode,
             materials,
             stitchTemplates,
@@ -987,25 +1390,47 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
             highlightRoundNum,
             stepRoundForInst
           );
-          partGroup.add(lobeGroup);
+          partGroup.add(baseGroup);
         }
-      }
+      } else {
+        // Two rounded wing lobes at y = baseHeight (R1..R4), joining seamlessly into R5 Union Round!
+        if (lobeVis > 0) {
+          for (const sideX of [-bi.lobeOffsetX, bi.lobeOffsetX]) {
+            const lobeGroup = new THREE.Group();
+            lobeGroup.position.set(sideX, bi.baseHeight - 0.5, 0);
+            populateProfileVisuals(
+              lobeGroup,
+              bi.lobeProfile,
+              'down',
+              lobeVis,
+              viewMode,
+              materials,
+              stitchTemplates,
+              overrideHex,
+              isPartHighlighted,
+              highlightRoundNum,
+              stepRoundForInst
+            );
+            partGroup.add(lobeGroup);
+          }
+        }
 
-      // Joined base tapering from Union Round R5 down to flat seam R8 at local y = 0
-      if (baseVis > 0) {
-        populateProfileVisuals(
-          partGroup,
-          bi.baseProfile,
-          'down',
-          baseVis,
-          viewMode,
-          materials,
-          stitchTemplates,
-          overrideHex,
-          isPartHighlighted,
-          highlightRoundNum,
-          stepRoundForInst
-        );
+        // Joined base tapering from Union Round R5 down to flat seam R8 at local y = 0
+        if (baseVis > 0) {
+          populateProfileVisuals(
+            partGroup,
+            bi.baseProfile,
+            'down',
+            baseVis,
+            viewMode,
+            materials,
+            stitchTemplates,
+            overrideHex,
+            isPartHighlighted,
+            highlightRoundNum,
+            stepRoundForInst
+          );
+        }
       }
     } else {
       populateProfileVisuals(
@@ -1055,9 +1480,12 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     root.add(details);
   }
 
-  // Add crocheted flowers from Assembly & Details once full model (or head/body) is built
+  // Add crocheted flowers & stars from Assembly & Details once full model (or head/body) is built
   if (assembled.flowers && assembled.flowers.length > 0 && maxGlobalRound >= runningRoundCounter * 0.8) {
     root.add(buildFlowersGroup(assembled.flowers, materials, exploded));
+  }
+  if (assembled.stars && assembled.stars.length > 0 && maxGlobalRound >= runningRoundCounter * 0.8) {
+    root.add(buildStarsGroup(assembled.stars, materials, exploded));
   }
 
   return { root, partControllers, totalRounds: runningRoundCounter };
