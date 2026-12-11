@@ -37,54 +37,54 @@ const DJ_MUSIC_PATTERN = `DJ Music amigurumi (11–12 cm):
 
 Head (Lila):
 
-•\tR1: MR, 6sc (6)
-•\tR2: Inc x6 (12)
-•\tR3: (1sc, inc) x6 (18)
-•\tR4: (2sc, inc) x6 (24)
-•\tR5: (3sc, inc) x6 (30)
-•\tR6: (4sc, inc) x6 (36)
-•\tR7–R12: 36sc (6 rounds)
-•\tR13: (4sc, dec) x6 (30)
-•\tR14: (3sc, dec) x6 (24)
-•\tR15: (2sc, dec) x6 (18)
-•\tR16: (1sc, dec) x6 (12)
-•\tR17: Dec x6 (6) (01:17–06:31)
+• R1: MR, 6sc (6)
+• R2: Inc x6 (12)
+• R3: (1sc, inc) x6 (18)
+• R4: (2sc, inc) x6 (24)
+• R5: (3sc, inc) x6 (30)
+• R6: (4sc, inc) x6 (36)
+• R7–R12: 36sc (6 rounds)
+• R13: (4sc, dec) x6 (30)
+• R14: (3sc, dec) x6 (24)
+• R15: (2sc, dec) x6 (18)
+• R16: (1sc, dec) x6 (12)
+• R17: Dec x6 (6) (01:17–06:31)
 
 Hood (Carmine):
 
-•\tR1: MR, 6sc (6)
-•\tR2: Inc x6 (12)
-•\tR3: (1sc, inc) x6 (18)
-•\tR4: (2sc, inc) x6 (24)
-•\tR5: (3sc, inc) x6 (30)
-•\tR6: (4sc, inc) x6 (36)
-•\tR7: (17sc, inc) x2 (38)
-•\tR8–R12: 38sc (5 rounds)
-•\tR13: (4sc, dec) x6, 1sc (32)
-•\tR14: BLO 32sc (08:15–13:54)
+• R1: MR, 6sc (6)
+• R2: Inc x6 (12)
+• R3: (1sc, inc) x6 (18)
+• R4: (2sc, inc) x6 (24)
+• R5: (3sc, inc) x6 (30)
+• R6: (4sc, inc) x6 (36)
+• R7: (17sc, inc) x2 (38)
+• R8–R12: 38sc (5 rounds)
+• R13: (4sc, dec) x6, 1sc (32)
+• R14: BLO 32sc (08:15–13:54)
 
 Body (Carmine):
 
-•\tR1: MR, 6sc (6)
-•\tR2: Inc x6 (12)
-•\tR3: (1sc, inc) x6 (18)
-•\tR4: (2sc, inc) x6 (24)
-•\tR5: (3sc, inc) x6 (30)
-•\tR6: BLO 30sc
-•\tR7: 30sc
-•\tR8: (3sc, dec) x6 (24)
-•\tR9–R10: 24sc (16:57–20:22)
+• R1: MR, 6sc (6)
+• R2: Inc x6 (12)
+• R3: (1sc, inc) x6 (18)
+• R4: (2sc, inc) x6 (24)
+• R5: (3sc, inc) x6 (30)
+• R6: BLO 30sc
+• R7: 30sc
+• R8: (3sc, dec) x6 (24)
+• R9–R10: 24sc (16:57–20:22)
 
 Ears (x2, Carmine):
 
-•\tR1: MR, 4sc (4)
-•\tR2: (1sc, inc) x2 (6)
-•\tR3: (1sc, inc) x3 (9)
-•\tR4: (2sc, inc) x3 (12) (22:04–24:16)
+• R1: MR, 4sc (4)
+• R2: (1sc, inc) x2 (6)
+• R3: (1sc, inc) x3 (9)
+• R4: (2sc, inc) x3 (12) (22:04–24:16)
 
 Limbs (x4) & Tail (x1):
 
-•\tMR, 8sc. Work 7 rounds for limbs, 8 rounds for tail with color changes (24:16–30:55).`;
+• MR, 8sc. Work 7 rounds for limbs, 8 rounds for tail with color changes (24:16–30:55).`;
 
 const STORAGE_KEY = 'crochet3d_studio_v2';
 const LEGACY_STORAGE_KEY = 'crochet3d_pattern_tabs_v1';
