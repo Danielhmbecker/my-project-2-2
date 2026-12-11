@@ -39,6 +39,7 @@ export const YARN_PALETTE = {
   'mexican pink': { name: 'Mexican Pink', hex: '#e21f7b' },
   'rosa mexicano': { name: 'Mexican Pink', hex: '#e21f7b' },
   'hot pink': { name: 'Hot Pink', hex: '#e62e88' },
+  'rosa nina': { name: 'Rosa Niña', hex: '#f8bdd6' },
   rosa: { name: 'Rosa', hex: '#f29bc1' },
   rose: { name: 'Rose', hex: '#df6c94' },
 
@@ -100,6 +101,7 @@ export const SWATCH_SUGGESTIONS = [
   { name: 'Cream', hex: '#f4ead8' },
   { name: 'Turquoise', hex: '#2bb5b0' },
   { name: 'Lilac', hex: '#b695df' },
+  { name: 'Purple', hex: '#8d64c2' },
   { name: 'Fuchsia', hex: '#db3c89' },
   { name: 'Carmine', hex: '#c2274b' },
   { name: 'Aqua', hex: '#63d2cb' },
