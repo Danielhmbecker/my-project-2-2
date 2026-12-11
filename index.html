@@ -194,15 +194,33 @@
         <button class="cam-btn" data-cam="top">Top</button>
       </div>
 
-      <!-- Bottom Crochet Progress Scrubber -->
-      <div class="hud-bottom">
-        <button id="playAnimBtn" class="play-btn" title="Animate round-by-round crochet build">▶</button>
-        <div class="scrubber-wrap">
-          <div class="scrubber-meta">
-            <span id="scrubberLabel">Full Model</span>
+      <!-- Bottom Step-by-Step Crochet Build Controls -->
+      <div class="hud-bottom" id="buildHud">
+        <div class="step-info-row">
+          <div class="step-active-pill">
+            <span id="scrubberColorDot" class="color-dot hidden" aria-hidden="true"></span>
+            <span id="scrubberPartBadge" class="step-part-badge hidden"></span>
+            <span id="scrubberLabel" class="step-notation">Complete Model</span>
+          </div>
+          <div class="step-meta-right">
+            <span id="scrubberStatusPill" class="step-status-badge hidden"></span>
             <span id="scrubberCounter" class="mono"></span>
           </div>
-          <input type="range" id="roundScrubber" min="1" max="50" value="50" />
+        </div>
+
+        <input type="range" id="roundScrubber" min="1" max="50" value="50" aria-label="Build round progress" />
+
+        <div class="step-controls-row">
+          <div class="step-group-left">
+            <button id="stepStartBtn" class="step-btn" title="Start step-by-step from Round 1 (Home)">⏮ R1</button>
+            <button id="stepPrevBtn" class="step-btn" title="Previous round (←)">‹ Prev</button>
+            <button id="stepNextBtn" class="step-btn primary" title="Next round (→)">Start R1 ›</button>
+            <button id="stepFullBtn" class="step-btn" title="Show complete finished model (End)">Full</button>
+          </div>
+          <div class="step-group-right">
+            <button id="playAnimBtn" class="play-btn" title="Auto-build round by round (Space)">▶</button>
+            <button id="speedBtn" class="speed-pill" title="Auto-build speed: Slow / Med / Fast">Slow</button>
+          </div>
         </div>
       </div>
 

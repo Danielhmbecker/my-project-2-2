@@ -901,6 +901,8 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     colorOverrides = {},
     highlightPartId = null,
     highlightRoundNum = null,
+    activeStepInstanceId = null,
+    activeStepRoundNum = null,
     maxGlobalRound = Infinity,
     showEyes = true,
     showCatFace = true,
@@ -936,9 +938,12 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     }
 
     const isPartHighlighted = highlightPartId === inst.part.id;
+    const stepRoundForInst = (!highlightPartId && activeStepInstanceId === inst.instanceId)
+      ? activeStepRoundNum
+      : null;
 
     if (inst.part.isScallop) {
-      partGroup.add(buildScallopTrimGroup(inst, viewMode, materials, overrideHex, isPartHighlighted));
+      partGroup.add(buildScallopTrimGroup(inst, viewMode, materials, overrideHex, isPartHighlighted || stepRoundForInst !== null));
     } else if (inst.profile.bilobed) {
       const bi = inst.profile.bilobed;
       const lobeVis = Math.min(bi.joinIdx, partVisibleRounds);
@@ -959,7 +964,8 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
             stitchTemplates,
             overrideHex,
             isPartHighlighted,
-            highlightRoundNum
+            highlightRoundNum,
+            stepRoundForInst
           );
           partGroup.add(lobeGroup);
         }
@@ -977,7 +983,8 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
           stitchTemplates,
           overrideHex,
           isPartHighlighted,
-          highlightRoundNum
+          highlightRoundNum,
+          stepRoundForInst
         );
       }
     } else {
@@ -991,7 +998,8 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
         stitchTemplates,
         overrideHex,
         isPartHighlighted,
-        highlightRoundNum
+        highlightRoundNum,
+        stepRoundForInst
       );
     }
 
