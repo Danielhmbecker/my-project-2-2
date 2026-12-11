@@ -54,8 +54,9 @@ export function resolvePartDirection(part, allParts) {
 /**
  * Solve cylindrical profile rings [{ r, y, targetR, round }] for one part in canonical local coordinates
  * (R1 magic ring starts near y=0 and progresses along +Y).
+ * Uses Position-Based Dynamics (PBD) meridian stitch projection + internal fiberfill stuffing pressure.
  */
-export function solvePartProfile(part, hookMm = 3.0) {
+export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
   const dims = getStitchDimensions(hookMm);
   const rounds = part.rounds;
   const M = rounds.length;
@@ -76,135 +77,155 @@ export function solvePartProfile(part, hookMm = 3.0) {
   // Ideal radius for round k from stitch circumference: C = n * w
   const idealR = rounds.map((r) => (r.count * dims.width) / (2 * Math.PI));
   const stepL = rounds.map((r) => getRoundHeight(r, dims));
+  const isClosedEnd = rounds[M - 1].count <= 10;
+
+  // Tiny open cones like 3-round cat ears aren't heavily stuffed; hollow walls stay crisp
+  const localStuffing = bloTurnIdx > 0
+    ? 0.05 * stuffing
+    : (M <= 4 && !isClosedEnd)
+      ? 0.12 * stuffing
+      : stuffing;
+
+  // Detect intentional waist/pinch rounds (e.g. R6=16 between 24 and 24)
+  const isPinch = rounds.map((rd, i) =>
+    i > 0 && i < M - 1 && rd.count < rounds[i - 1].count * 0.82 && rd.count < rounds[i + 1].count * 0.82
+  );
 
   const r = new Float64Array(M);
   const y = new Float64Array(M);
   const minR = dims.width * 0.28;
 
-  // Initial geometric placement
+  let yBot = 0;
   for (let i = 0; i < M; i++) {
     if (bloTurnIdx > 0 && i < bloTurnIdx) {
-      // Flat bottom disc (subtle pillowing <= 0.8 mm)
       r[i] = Math.max(minR, idealR[i]);
-      y[i] = i * 0.18;
-      continue;
-    }
-
-    if (i === 0) {
+      y[i] = i * 0.16;
+    } else if (i === 0) {
       r[0] = Math.max(minR, idealR[0]);
-      // Magic ring cone tip rise if R1 has fewer than ~6 stitches (e.g. ears R1=4)
-      const tipSlack = Math.max(0.18 * stepL[0], Math.sqrt(Math.max(0.04, stepL[0] * stepL[0] - r[0] * r[0] * 0.45)));
-      y[0] = tipSlack;
-      continue;
-    }
-
-    const prevR = r[i - 1];
-    const prevY = y[i - 1];
-    const dR = idealR[i] - prevR;
-    const L = stepL[i];
-
-    if (bloTurnIdx > 0 && i >= bloTurnIdx) {
-      // Cupcake wall turns 90 deg upward and flares very slightly with hdc
+      y[0] = stepL[0] * 0.45;
+    } else if (bloTurnIdx > 0 && i >= bloTurnIdx) {
       const flare = (i - bloTurnIdx + 1) * dims.width * 0.08;
       r[i] = Math.max(minR, idealR[i] + flare);
-      const actualDR = r[i] - prevR;
-      y[i] = prevY + Math.sqrt(Math.max(0.25 * L * L, L * L - actualDR * actualDR));
-    } else if (Math.abs(dR) < L * 0.92) {
-      r[i] = Math.max(minR, idealR[i]);
-      y[i] = prevY + Math.sqrt(Math.max(0.12 * L * L, L * L - dR * dR));
+      const dR = r[i] - r[i - 1];
+      y[i] = y[i - 1] + Math.sqrt(Math.max(0.25 * stepL[i] * stepL[i], stepL[i] * stepL[i] - dR * dR));
     } else {
-      const sign = dR >= 0 ? 1 : -1;
-      r[i] = Math.max(minR, prevR + sign * L * 0.86);
-      y[i] = prevY + L * 0.50;
+      r[i] = Math.max(minR, idealR[i]);
+      y[i] = y[i - 1] + stepL[i] * 0.72;
     }
   }
+  let yTop = y[M - 1] + (isClosedEnd && bloTurnIdx < 0 ? stepL[M - 1] * 0.45 : 0);
 
-  // Iterative damped spring relaxation (meridian stitch length + circumference tension + plush bending)
-  const iterations = 260;
-  const dr = new Float64Array(M);
-  const dy = new Float64Array(M);
-
+  // Iterative PBD + Stuffing Pressure solver
+  const iterations = 340;
   for (let iter = 0; iter < iterations; iter++) {
-    dr.fill(0);
-    dy.fill(0);
+    // 1. Outward internal fiberfill stuffing pressure along local surface normal
+    const pressure = localStuffing * 0.11 * dims.width;
+    for (let i = 0; i < M; i++) {
+      if (bloTurnIdx > 0 && i <= bloTurnIdx) continue;
+      if (isPinch[i]) continue;
 
-    // 1. Circumferential yarn tension pulling r[i] toward idealR[i]
+      const prevR = i === 0 ? 0 : r[i - 1];
+      const prevY = i === 0 ? yBot : y[i - 1];
+      const nextR = i === M - 1 ? (isClosedEnd ? 0 : r[i]) : r[i + 1];
+      const nextY = i === M - 1 ? (isClosedEnd ? yTop : y[i] + stepL[i]) : y[i + 1];
+
+      const tR = nextR - prevR;
+      const tY = nextY - prevY;
+      const tLen = Math.hypot(tR, tY) || 1e-4;
+      r[i] += (tY / tLen) * pressure;
+      y[i] += (-tR / tLen) * pressure * 0.82;
+    }
+    if (bloTurnIdx < 0) {
+      yBot -= pressure * 0.18;
+      if (isClosedEnd) yTop += pressure * 0.18;
+    }
+
+    // 2. Nonlinear yarn hoop tension (yields gently up to +14% radial stretch when stuffed, locks tight beyond)
     for (let i = 0; i < M; i++) {
       if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
       let target = idealR[i];
       if (bloTurnIdx > 0 && i >= bloTurnIdx) {
-        target += (i - bloTurnIdx + 1) * dims.width * 0.07;
+        target += (i - bloTurnIdx + 1) * dims.width * 0.08;
       }
-      const kCirc = (i === M - 1 || i === 0) ? 0.38 : 0.30;
-      dr[i] += (target - r[i]) * kCirc;
+      const maxStretch = target * (isPinch[i] ? 1.02 : (1 + 0.14 * localStuffing));
+      if (r[i] > maxStretch) {
+        r[i] = r[i] * 0.35 + maxStretch * 0.65;
+      } else if (r[i] < target) {
+        r[i] = r[i] * 0.65 + target * 0.35;
+      } else {
+        const holdK = isPinch[i] ? 0.50 : (0.14 - 0.08 * localStuffing);
+        r[i] = r[i] * (1 - holdK) + target * holdK;
+      }
+      r[i] = Math.max(minR, r[i]);
     }
 
-    // 2. Meridian stitch-height spring connecting round i-1 and i
+    // 3. Meridian stitch height projection (preserving true row heights L_k)
+    const capSlack = 1 + 0.06 * localStuffing;
+    if (!(bloTurnIdx > 0)) {
+      const dR = r[0];
+      const dY = y[0] - yBot;
+      const dist = Math.hypot(dR, dY) || 1e-4;
+      const goal = Math.max(stepL[0] * 0.88, Math.min(stepL[0] * capSlack, dist));
+      const diff = (dist - goal) / dist;
+      r[0] -= dR * diff * 0.45;
+      y[0] -= dY * diff * 0.45;
+      yBot += dY * diff * 0.45;
+    }
     for (let i = 1; i < M; i++) {
       if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
-      const dxR = r[i] - r[i - 1];
-      const dxY = y[i] - y[i - 1];
-      const dist = Math.hypot(dxR, dxY) || 1e-4;
-      const targetL = stepL[i];
-      const force = ((dist - targetL) / dist) * 0.42;
-
+      const dR = r[i] - r[i - 1];
+      const dY = y[i] - y[i - 1];
+      const dist = Math.hypot(dR, dY) || 1e-4;
+      const goal = Math.max(stepL[i] * 0.88, Math.min(stepL[i] * capSlack, dist));
+      const diff = (dist - goal) / dist;
       if (!(bloTurnIdx > 0 && i === bloTurnIdx)) {
-        dr[i - 1] += dxR * force * 0.5;
-        dy[i - 1] += dxY * force * 0.5;
+        r[i - 1] += dR * diff * 0.45;
+        y[i - 1] += dY * diff * 0.45;
       }
-      dr[i] -= dxR * force * 0.5;
-      dy[i] -= dxY * force * 0.5;
+      r[i] -= dR * diff * 0.45;
+      y[i] -= dY * diff * 0.45;
+    }
+    if (isClosedEnd && bloTurnIdx < 0) {
+      const dR = -r[M - 1];
+      const dY = yTop - y[M - 1];
+      const dist = Math.hypot(dR, dY) || 1e-4;
+      const goal = Math.max(stepL[M - 1] * 0.88, Math.min(stepL[M - 1] * capSlack, dist));
+      const diff = (dist - goal) / dist;
+      r[M - 1] += dR * diff * 0.45;
+      y[M - 1] += dY * diff * 0.45;
+      yTop -= dY * diff * 0.45;
     }
 
-    // 3. Magic-ring tip spring from (0, 0) to ring 0
-    if (!(bloTurnIdx > 0)) {
-      const dist0 = Math.hypot(r[0], y[0]) || 1e-4;
-      const f0 = ((dist0 - stepL[0]) / dist0) * 0.25;
-      dr[0] -= r[0] * f0;
-      dy[0] -= y[0] * f0;
-    }
-
-    // 4. Plush stuffing curvature / smoothing (disabled across BLO/FLO corners and strong pinches)
+    // 4. Smooth bending energy (disabled across BLO turns and intentional pinches)
     for (let i = 1; i < M - 1; i++) {
       if (bloTurnIdx > 0 && i <= bloTurnIdx) continue;
       if (rounds[i].loopMode !== 'both' || rounds[i + 1].loopMode !== 'both') continue;
-
-      // Detect strong intentional waist/pinch (like R6: 24 -> 16 -> 24) and keep bending gentle there
-      const isPinch = (idealR[i] < idealR[i - 1] * 0.82 && idealR[i] < idealR[i + 1] * 0.82);
-      const kBend = isPinch ? 0.03 : 0.14;
-
-      const midR = 0.5 * (r[i - 1] + r[i + 1]);
-      const midY = 0.5 * (y[i - 1] + y[i + 1]);
-      dr[i] += (midR - r[i]) * kBend;
-      dy[i] += (midY - y[i]) * kBend;
-
-      // Slight outward plush fullness when counts stay round
-      if (!isPinch && idealR[i] >= idealR[i - 1] && idealR[i] >= idealR[i + 1]) {
-        dr[i] += dims.width * 0.018;
-      }
+      const kBend = isPinch[i] ? 0.02 : (0.06 + 0.09 * localStuffing);
+      r[i] = r[i] * (1 - kBend) + 0.5 * (r[i - 1] + r[i + 1]) * kBend;
+      y[i] = y[i] * (1 - kBend) + 0.5 * (y[i - 1] + y[i + 1]) * kBend;
     }
 
-    // Integrate & enforce non-inversion
+    // Enforce non-inversion along build axis
     for (let i = 0; i < M; i++) {
       if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
-      r[i] = Math.max(minR, r[i] + dr[i] * 0.35);
-      y[i] = Math.max(0.1, y[i] + dy[i] * 0.35);
-
+      r[i] = Math.max(minR, r[i]);
       if (i > 0) {
-        const minStepY = (bloTurnIdx > 0 && i === bloTurnIdx) ? stepL[i] * 0.65 : stepL[i] * 0.18;
+        const minStepY = (bloTurnIdx > 0 && i === bloTurnIdx) ? stepL[i] * 0.65 : stepL[i] * 0.14;
         if (y[i] < y[i - 1] + minStepY) {
           y[i] = y[i - 1] + minStepY;
         }
       }
     }
+    if (bloTurnIdx < 0 && y[0] < yBot + 0.15) y[0] = yBot + 0.15;
+    if (isClosedEnd && bloTurnIdx < 0 && yTop < y[M - 1] + 0.15) yTop = y[M - 1] + 0.15;
   }
 
-  // Shift y so bottom of canonical part rests at y=0
-  const yOffset = bloTurnIdx > 0 ? y[0] : 0;
+  // Shift y so canonical bottom rests cleanly at y=0
+  const shiftY = bloTurnIdx > 0 ? -y[0] : -yBot;
   let maxRadius = 0;
   const rings = [];
   for (let i = 0; i < M; i++) {
-    const yy = y[i] - yOffset;
+    const yy = y[i] + shiftY;
     if (r[i] > maxRadius) maxRadius = r[i];
     rings.push({
       roundIndex: i,
@@ -216,14 +237,14 @@ export function solvePartProfile(part, hookMm = 3.0) {
     });
   }
 
-  const height = rings[M - 1].y;
+  const height = (isClosedEnd && bloTurnIdx < 0 ? yTop : y[M - 1]) + shiftY;
   return {
     rings,
     dims,
     maxRadius,
     height,
     bloTurnIdx,
-    isClosedEnd: rounds[M - 1].count <= 10
+    isClosedEnd
   };
 }
 
@@ -231,11 +252,11 @@ export function solvePartProfile(part, hookMm = 3.0) {
  * Compute world placement transforms (position + Euler rotation in radians) for all instances of parsed parts,
  * plus exact 3D eye, face, and sprinkle anchor positions.
  */
-export function assemblePattern(parsed) {
+export function assemblePattern(parsed, stuffing = 0.85) {
   const hookMm = parsed.hookMm || 3.0;
   const eyeMm = parsed.eyeMm || 8.0;
   const solvedParts = parsed.parts.map((part) => {
-    const profile = solvePartProfile(part, hookMm);
+    const profile = solvePartProfile(part, hookMm, stuffing);
     const direction = resolvePartDirection(part, parsed.parts);
     return { part, profile, direction };
   });
