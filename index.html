@@ -23,6 +23,14 @@
           <button id="toggleSidebarBtn" class="icon-btn mobile-only" title="Toggle Panel" aria-label="Toggle Panel">✕</button>
         </div>
 
+        <!-- Pattern Folders Strip -->
+        <div class="folders-bar" id="foldersBar" role="tablist" aria-label="Pattern Folders"></div>
+        <form class="folder-creator hidden" id="folderCreator">
+          <input type="text" id="newFolderInput" placeholder="New folder name..." maxlength="32" aria-label="New folder name" />
+          <button type="submit" class="folder-create-btn">Create</button>
+          <button type="button" id="cancelFolderBtn" class="folder-cancel-btn" aria-label="Cancel">✕</button>
+        </form>
+
         <!-- Pattern Project Tabs -->
         <div class="pattern-tabs-bar" id="patternTabsBar" role="tablist" aria-label="Pattern Tabs"></div>
 
@@ -79,7 +87,11 @@
           ></textarea>
           <div class="editor-status-bar">
             <span id="validationBadge" class="status-pill ok">Valid · 0 errors</span>
-            <button id="formatBtn" class="text-btn" title="Copy clean formatted stitch summary">Copy Pattern</button>
+            <label class="folder-assign" title="Folder for active pattern">
+              <span aria-hidden="true">📁</span>
+              <select id="patternFolderSelect" aria-label="Pattern folder"></select>
+            </label>
+            <button id="formatBtn" class="text-btn" title="Copy clean formatted stitch summary">Copy</button>
           </div>
         </div>
 
