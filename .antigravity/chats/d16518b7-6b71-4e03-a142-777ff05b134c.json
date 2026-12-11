@@ -64,6 +64,30 @@
       "created_at": "2026-12-11T15:05:47.715Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "bec3ece7-5a6e-4b36-bb38-07d2e61d9226",
+      "role": "user",
+      "content": "Give me a prompt for getting the info you need",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T15:06:06.508Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "e761a501-80c0-4ae9-89db-46aaaf1e641b",
+      "role": "agent",
+      "content": "Here is a copy-paste prompt you can give to an AI that can read/watch YouTube videos (like Gemini with YouTube enabled) so it extracts the exact round-by-round format this app uses:\n\n```text\nWatch these crochet amigurumi tutorial videos and transcribe the exact pattern from each video (in English, US crochet terms). Do NOT guess or invent stitch counts—only report what is actually shown or spoken in the video (if a round or detail isn't clear, mark it as [unclear]).\n\nOutput each character using this exact structure:\n\n<Character Name> Amigurumi (<hook size>mm hook, <safety eye size>mm eyes, <finished size> cm):\n\n<Part Name> (x<count if >1>, <Yarn Color>):\n- R1: MR, 6 sc (6)\n- R2: 6 inc (12)\n- R3: (1 sc, inc) x6 (18)\n- R7–R10: 30 sc (4 rounds)\n- R11: BLO, 30 hdc [New Color]\n... (include EVERY round until the part closes or finishes, with total stitch count in parentheses at the end of each line)\n\nRules for formatting:\n1. Keep every part separate (Head, Body, Hood, Ears, Arms, Legs, Limbs, Tail, Tail Fin, Wings, Spots/Details, etc.) with its multiplier (x2, x4) and yarn color in parentheses.\n2. Specify every color change by exact round number using [ColorName] at the end of the round, and note BLO (back loops only) or FLO (front loops only) wherever used.\n3. Use standard US abbreviations: MR, ch, sl st, sc, hdc, dc, tr, inc, dec.\n4. At the end of each character, add a short \"Assembly & Details\" section listing:\n   - Exact row and stitch spacing for safety eyes\n   - Nose, mouth, blush, stripes, spots, or felt details (colors & positions)\n   - Exactly where and at what angle each part (ears, wings, limbs, fins, tail) is sewn on\n\nVideos to extract:\n1. https://youtu.be/HdmCVDj6pcI\n2. https://youtu.be/wtuMlvE46E8\n3. https://youtu.be/3TFI1AmiHAw\n4. [Paste corrected 4th link here — https://youtu.be/xanvyxd8qyo may have wrong letter casing]\n```\n\nOnce you paste the output back here, I'll check the stitch math, add any new 3D shapes needed (like tail fins, fairy wings, or pillow bodies), and load them straight into your **Gabby's Dollhouse** folder.",
+      "status": "completed",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "bec3ece7-5a6e-4b36-bb38-07d2e61d9226",
+      "created_at": "2026-12-11T15:06:18.342Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
