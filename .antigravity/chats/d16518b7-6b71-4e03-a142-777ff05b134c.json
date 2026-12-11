@@ -4,5 +4,18 @@
   "createdAt": "2026-12-11T14:48:12.720Z",
   "filename": "d16518b7-6b71-4e03-a142-777ff05b134c.json",
   "geminiStarted": false,
-  "messages": []
+  "messages": [
+    {
+      "id": "a6fe6100-e358-4606-b9fd-7af23e579d3e",
+      "role": "user",
+      "content": "DJ Music amigurumi (11–12 cm):\n\nHead (Lila):\n\n•\tR1: MR, 6sc (6)\n•\tR2: Inc x6 (12)\n•\tR3: (1sc, inc) x6 (18)\n•\tR4: (2sc, inc) x6 (24)\n•\tR5: (3sc, inc) x6 (30)\n•\tR6: (4sc, inc) x6 (36)\n•\tR7–R12: 36sc (6 rounds)\n•\tR13: (4sc, dec) x6 (30)\n•\tR14: (3sc, dec) x6 (24)\n•\tR15: (2sc, dec) x6 (18)\n•\tR16: (1sc, dec) x6 (12)\n•\tR17: Dec x6 (6) (01:17–06:31)\n\nHood (Carmine):\n\n•\tR1: MR, 6sc (6)\n•\tR2: Inc x6 (12)\n•\tR3: (1sc, inc) x6 (18)\n•\tR4: (2sc, inc) x6 (24)\n•\tR5: (3sc, inc) x6 (30)\n•\tR6: (4sc, inc) x6 (36)\n•\tR7: (17sc, inc) x2 (38)\n•\tR8–R12: 38sc (5 rounds)\n•\tR13: (4sc, dec) x6, 1sc (32)\n•\tR14: BLO 32sc (08:15–13:54)\n\nBody (Carmine):\n\n•\tR1: MR, 6sc (6)\n•\tR2: Inc x6 (12)\n•\tR3: (1sc, inc) x6 (18)\n•\tR4: (2sc, inc) x6 (24)\n•\tR5: (3sc, inc) x6 (30)\n•\tR6: BLO 30sc\n•\tR7: 30sc\n•\tR8: (3sc, dec) x6 (24)\n•\tR9–R10: 24sc (16:57–20:22)\n\nEars (x2, Carmine):\n\n•\tR1: MR, 4sc (4)\n•\tR2: (1sc, inc) x2 (6)\n•\tR3: (1sc, inc) x3 (9)\n•\tR4: (2sc, inc) x3 (12) (22:04–24:16)\n\nLimbs (x4) & Tail (x1):\n\n•\tMR, 8sc. Work 7 rounds for limbs, 8 rounds for tail with color changes (24:16–30:55).",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T14:48:13.530Z",
+      "sender": "ios",
+      "is_cancelled": false
+    }
+  ]
 }
