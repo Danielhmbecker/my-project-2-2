@@ -1210,8 +1210,6 @@ function buildHairCopeteGroup(
       const az = THREE.MathUtils.lerp(-azHalf * 0.92, azHalf * 0.92, (j + 0.5) / N);
       const pTop = evalForehead(rTop, az, padBase);
       const pBot = evalForehead(rBot, az, padBase);
-      const pLeft = evalForehead((rTop + rBot) * 0.5, az - 0.06, padBase);
-      const pRight = evalForehead((rTop + rBot) * 0.5, az + 0.06, padBase);
 
       const yAxis = pBot.clone().sub(pTop);
       const stH = Math.max(dims.sc * 0.72, yAxis.length());

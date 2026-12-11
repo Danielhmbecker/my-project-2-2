@@ -169,6 +169,46 @@ Assembly & Details:
 • Wings: Sewn to the back of the body.
 • Tail: Sewn to the back bottom of the body with the capullo tip attached.`;
 
+const GATIRENA_PATTERN = `Gatirena Amigurumi (3mm hook, 8-9mm kawaii safety eyes, ~13-14 cm finished size):
+
+Head (Aqua Yarn):
+
+• R1: MR, ch 6, return working sc along chain: 4 sc, 3 sc in last st, 3 sc on other side, 2 sc in first st (12)
+• R2: Inc, 3 sc, 3 inc, 3 sc, 2 inc (18)
+• R3: (2 sc, inc) x 6 (24)
+• R4: (3 sc, inc) x 6 (30)
+• R5: (4 sc, inc) x 6 (36)
+• R6-R11: 36 sc (36)
+• R12: (4 sc, dec) x 6 (30)
+• R13: (3 sc, dec) x 6 (24)
+• R14: (2 sc, dec) x 6 (18)
+• Fasten off, leaving a long tail for sewing.
+
+Tail/Fins (Purple Yarn):
+
+• R1: MR, 4 sc (4)
+• R2: (1 sc, inc) x 2 (6)
+• R3: (1 sc, inc) x 3 (9)
+• R4: (2 sc, inc) x 3 (12)
+• R5: (2 sc, dec) x 3 (9)
+• R6: (1 sc, dec) x 3 (6)
+• Make two of these fins, then join them with 6 sc from each (12 total).
+• R8: 12 sc (12)
+• R9: (2 sc, 2 inc), 5 sc, 2 dec (12)
+• R10: 1 sc, 2 inc, 2 sc, 3 dec, 1 sc (12)
+• R11: (1 sc, inc) x 6 (18)
+• R12: (1 sc, inc, 1 sc, inc, 1 sc, inc), 5 sc, 3 dec (18)
+• R13-R19: 24 sc (increase adjustments used to achieve 24 sts).
+• R20: Front/Back panels: Work corset top section (middle high stitches: half double, 3 double, half double) then switch to Aqua yarn for body.
+• R21-R26: Continue with body shaping back to 18 sc.
+
+Assembly & Details:
+
+• Eyes: Place between R8 and R9 of the head, with 6 stitches of separation.
+• Face: Embroider nose with 'Rosa Niña' (baby pink) yarn in a heart shape.
+• Hair/Copete: Ch 7, return with sc, create three rows, then edge with shells (half double, 3 doubles, half double in one stitch).
+• Assembly: Sew the head to the body. Attach fins at the base. Sew the hair/copete piece and add the fuchsia star accessory to the head.`;
+
 const STORAGE_KEY = 'crochet3d_studio_v2';
 const LEGACY_STORAGE_KEY = 'crochet3d_pattern_tabs_v1';
 
@@ -179,7 +219,8 @@ const DEFAULT_FOLDERS = [
 const BUILTIN_TABS = [
   { id: 'pastelillo', name: 'Pastelillo', folderId: 'gabbys-dollhouse', patternText: PASTELILLO_PATTERN },
   { id: 'dj-music', name: 'DJ Music', folderId: 'gabbys-dollhouse', patternText: DJ_MUSIC_PATTERN },
-  { id: 'adagatina', name: 'Adagatina', folderId: 'gabbys-dollhouse', patternText: ADAGATINA_PATTERN }
+  { id: 'adagatina', name: 'Adagatina', folderId: 'gabbys-dollhouse', patternText: ADAGATINA_PATTERN },
+  { id: 'gatirena', name: 'Gatirena', folderId: 'gabbys-dollhouse', patternText: GATIRENA_PATTERN }
 ];
 
 const PLAY_SPEEDS = [
@@ -193,9 +234,9 @@ const state = {
   folders: [],
   activeFolderId: 'gabbys-dollhouse',
   tabs: [],
-  activeTabId: 'adagatina',
+  activeTabId: 'gatirena',
   closedBuiltinIds: [],
-  patternText: ADAGATINA_PATTERN,
+  patternText: GATIRENA_PATTERN,
   hookMmOverride: null,
   eyeMmOverride: null,
   stuffing: 0.85,
@@ -1185,7 +1226,7 @@ function initPatternTabs() {
     state.tabs = BUILTIN_TABS.map((b) => createTabRecord(b));
     state.closedBuiltinIds = [];
     state.activeFolderId = 'gabbys-dollhouse';
-    state.activeTabId = 'adagatina';
+    state.activeTabId = 'gatirena';
   }
 
   const startTab = getActiveTab();
