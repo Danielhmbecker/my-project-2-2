@@ -667,14 +667,22 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
   }
 
   // Add Safety Eyes, Cat Face & Sprinkles once head is mostly built (or visible in full/exploded)
-  const headTotalRounds = assembled.instances.find((i) => i.part.role === 'head')?.profile.rings.length || 0;
-  let headVisible = true;
-  const headInst = assembled.instances.find((i) => i.part.role === 'head');
-  if (headInst) {
-    headVisible = visibleParts[headInst.instanceId] !== false && visibleParts[headInst.part.id] !== false;
+  let headVisible = false;
+  let headStartRound = 0;
+  let headTotalRounds = 0;
+  let cursor = 0;
+  for (const inst of assembled.instances) {
+    const rLen = inst.profile.rings.length;
+    if (inst.part.role === 'head') {
+      headStartRound = cursor;
+      headTotalRounds = rLen;
+      headVisible = visibleParts[inst.instanceId] !== false && visibleParts[inst.part.id] !== false;
+      break;
+    }
+    cursor += rLen;
   }
 
-  if (headVisible && maxGlobalRound >= (assembled.instances[0]?.profile.rings.length || 0) + Math.floor(headTotalRounds * 0.7)) {
+  if (headVisible && maxGlobalRound >= headStartRound + Math.floor(headTotalRounds * 0.65)) {
     const details = buildFaceAndSprinkles(assembled, materials, {
       showEyes,
       showCatFace,

@@ -164,6 +164,7 @@ function rebuildTimeline(assembled) {
   for (const inst of assembled.instances) {
     for (const ring of inst.profile.rings) {
       list.push({
+        partId: inst.part.id,
         partName: inst.displayName || inst.part.name,
         roundNum: ring.roundNum,
         notation: ring.round.notation,
@@ -272,7 +273,7 @@ function renderRoundsBreakdown() {
       row.addEventListener('click', () => {
         // Jump scrubber right to this round!
         const idx = state.roundTimeline.findIndex(
-          (item) => item.partName.startsWith(part.name) && item.roundNum === r.roundNum
+          (item) => item.partId === part.id && item.roundNum === r.roundNum
         );
         if (idx >= 0) {
           stopAnimation();
@@ -624,6 +625,7 @@ dom.themeBtn.addEventListener('click', () => {
   dom.viewportWrap.classList.toggle('dark-studio', state.darkStudio);
   dom.themeBtn.classList.toggle('active', state.darkStudio);
   dom.themeBtn.textContent = state.darkStudio ? 'Light Studio' : 'Dark Studio';
+  craftGrid.material.opacity = state.darkStudio ? 0.22 : 0.55;
 });
 
 dom.snapshotBtn.addEventListener('click', () => {
