@@ -1014,10 +1014,11 @@ export function parseCrochetPattern(sourceText) {
   const isDjMusic = /\bdj\s*(?:music|catnip|miausic)\b/i.test(sourceText);
 
   const assembly = {
-    eyes: { rowA: null, rowB: null, separationStitches: null, hasConjunctiva: false, hasEyelashes: false },
-    nose: { color: null, rowsBelowEyes: null },
+    eyes: { rowA: null, rowB: null, separationStitches: null, hasConjunctiva: false, hasEyelashes: false, kawaii: false },
+    nose: { color: null, shape: 'oval', rowsBelowEyes: null },
     ears: { fromMRRow: null, onTop: false, parallelToEyes: false },
     flowers: [],
+    stars: [],
     wings: { location: null },
     tail: { location: null, hasTip: false }
   };
@@ -1030,14 +1031,19 @@ export function parseCrochetPattern(sourceText) {
     const hookMatch = clean.match(/(\d+(?:\.\d+)?)\s*mm\s*(?:crochet\s*)?hook|hook\s*[:=]\s*(\d+(?:\.\d+)?)\s*mm/i);
     if (hookMatch) hookMm = parseFloat(hookMatch[1] || hookMatch[2]);
 
-    const eyeMatch = clean.match(/(\d+(?:\.\d+)?)\s*mm\s*(?:safety\s*)?eyes?|eyes?\s*[:=]\s*(\d+(?:\.\d+)?)\s*mm/i);
-    if (eyeMatch) eyeMm = parseFloat(eyeMatch[1] || eyeMatch[2]);
+    const eyeMatch = clean.match(/(\d+(?:\.\d+)?)(?:\s*[-–—]\s*(\d+(?:\.\d+)?))?\s*mm\s*(?:[\w-]+\s+){0,2}?(?:safety\s*)?eyes?|eyes?\s*[:=]\s*(\d+(?:\.\d+)?)(?:\s*[-–—]\s*(\d+(?:\.\d+)?))?\s*mm/i);
+    if (eyeMatch) {
+      const eMin = parseFloat(eyeMatch[1] || eyeMatch[3]);
+      const eMax = (eyeMatch[2] || eyeMatch[4]) ? parseFloat(eyeMatch[2] || eyeMatch[4]) : null;
+      eyeMm = eMax ? (eMin + eMax) / 2 : eMin;
+    }
+    if (/\bkawaii\b/i.test(clean)) assembly.eyes.kawaii = true;
 
     if (/pastelillo|cakey|sprinkles/i.test(clean)) {
       enableSprinkles = true;
       enableCatFace = true;
     }
-    if (isDjMusic || /\b(?:cat|gato|kitty|neko|gatina|adagatina|fairy\s*cat)\b/i.test(clean)) {
+    if (isDjMusic || /\b(?:cat|gato|kitty|neko|gatina|adagatina|gatirena|mercat|fairy\s*cat)\b/i.test(clean)) {
       enableCatFace = true;
     }
     if (/@sprinkles/i.test(clean)) enableSprinkles = true;
@@ -1284,8 +1290,63 @@ export function parseCrochetPattern(sourceText) {
       continue;
     }
 
-    // Inside Assembly section: parse assembly instructions unless a new crochet round/part resumes
+    // Inside Assembly section: extract crocheted accessory parts (e.g. Hair/Copete) or parse assembly instructions
     if (inAssemblySection) {
+      const colonInAsm = cleaned.indexOf(':');
+      const beforeInAsm = colonInAsm > 0 ? cleaned.slice(0, colonInAsm).trim() : '';
+      const remInAsm = colonInAsm > 0 ? cleaned.slice(colonInAsm + 1).trim() : '';
+      if (beforeInAsm && inferPartRole(beforeInAsm) === 'hair' && /\b(ch|MR|sc|hdc|dc|tr|shells?|rows?|rounds?)\b/i.test(remInAsm)) {
+        const headColor = parts.find((p) => p.role === 'head')?.defaultColor;
+        const hairPart = createPart(beforeInAsm, {
+          role: 'hair',
+          defaultColor: detectLineColors(cleaned)[0] || headColor || DEFAULT_PART_COLOR
+        });
+        hairPart.isHairCopete = true;
+
+        const chMatch = remInAsm.match(/\bch\s+(\d+)\b/i);
+        const stripCols = chMatch ? Math.max(3, parseInt(chMatch[1], 10) - 1) : 6;
+        const rowsMatch = remInAsm.match(/\b(one|two|three|four|five|six|\d+)\s+rows?\b/i);
+        const numRows = rowsMatch ? Math.max(1, parseCountToken(rowsMatch[1])) : 3;
+
+        for (let r = 0; r < numRows; r++) {
+          hairPart.rounds.push(buildRoundRecord({
+            roundNum: r + 1,
+            stitches: Array(stripCols).fill('sc'),
+            prevCount: r === 0 ? 0 : stripCols,
+            isMR: r === 0,
+            loopMode: 'both',
+            color: hairPart.defaultColor,
+            raw: cleaned,
+            declared: null
+          }));
+        }
+
+        const shellMatch = remInAsm.match(/\bshells?\s*\(\s*([^)]+)\)/i);
+        if (shellMatch) {
+          const shellMotif = parseSimpleTokenList(shellMatch[1]);
+          const motif = shellMotif.length > 0 ? shellMotif : ['hdc', 'dc', 'dc', 'dc', 'hdc'];
+          const shellCount = Math.max(2, Math.floor(stripCols / 2));
+          const edgeStitches = [];
+          for (let s = 0; s < shellCount; s++) {
+            edgeStitches.push('slst', ...motif);
+          }
+          hairPart.rounds.push(buildRoundRecord({
+            roundNum: numRows + 1,
+            stitches: edgeStitches,
+            prevCount: stripCols,
+            isMR: false,
+            loopMode: 'both',
+            color: hairPart.defaultColor,
+            raw: cleaned,
+            declared: null,
+            isShellEdge: true,
+            shellMeta: { shellCount, motif }
+          }));
+        }
+        parts.push(hairPart);
+        continue;
+      }
+
       const looksLikeCrochetRound = /^(?:R(?:nd|ow|ound)?\.?\s*\d+\s*[:.]|MR\b)/i.test(cleaned);
       if (!looksLikeCrochetRound) {
         parseAssemblyLine(cleaned, assembly);
@@ -1294,12 +1355,43 @@ export function parseCrochetPattern(sourceText) {
       inAssemblySection = false;
     }
 
-    // Handle bracketed/inline "[Repeat for second piece to join]" inside active part (e.g. bilobed Wings)
-    if (activeParts.length === 1 && /^\[?\s*repeat\b.*\b(second|another|other)\s+(piece|lobe|half|side)\b/i.test(cleaned)) {
-      if (activeParts[0].rounds.length > 0) {
-        activeParts[0].bilobedJoinIndex = activeParts[0].rounds.length;
-      }
+    // Ignore standalone finishing notes like "Fasten off, leaving a long tail for sewing."
+    if (/^fasten\s+off\b/i.test(cleaned)) {
       continue;
+    }
+
+    // Handle bracketed/inline "[Repeat for second piece to join]" or "Make two of these fins, then join them with 6 sc from each (12 total)."
+    if (activeParts.length === 1 && activeParts[0].rounds.length > 0) {
+      if (/^\[?\s*repeat\b.*\b(second|another|other)\s+(piece|lobe|half|side|fin)\b/i.test(cleaned)) {
+        activeParts[0].bilobedJoinIndex = activeParts[0].rounds.length;
+        continue;
+      }
+      if (/\bmake\s+(?:two|2)\b.*\bjoin\b/i.test(cleaned)) {
+        const target = activeParts[0];
+        target.bilobedJoinIndex = target.rounds.length;
+        const lastRound = target.rounds[target.rounds.length - 1];
+        const totalMatch = cleaned.match(/(\d+)\s*(?:sts?|stitches?)?\s*total\b/i)
+          || cleaned.match(/\(\s*(\d+)\s*(?:sts?|stitches?)?\s*\)/i);
+        const eachMatch = cleaned.match(/(\d+)\s*(?:sc|hdc|dc)?\s*from\s+each\b/i);
+        const joinCount = totalMatch
+          ? parseInt(totalMatch[1], 10)
+          : eachMatch
+            ? parseInt(eachMatch[1], 10) * 2
+            : (lastRound.count * 2);
+        const joinRound = buildRoundRecord({
+          roundNum: lastRound.roundNum + 1,
+          stitches: Array(joinCount).fill('sc'),
+          prevCount: lastRound.count,
+          isMR: false,
+          loopMode: 'both',
+          color: lastRound.nextColor || lastRound.color,
+          raw: cleaned,
+          declared: joinCount,
+          isUnionRound: true
+        });
+        applyAddedRoundsToPart(target, [joinRound]);
+        continue;
+      }
     }
 
     // Detect if the very first descriptive line is a pattern title (even if it ends with ":")
@@ -1346,7 +1438,7 @@ export function parseCrochetPattern(sourceText) {
           const lastRound = target.rounds[target.rounds.length - 1];
           const prevCount = lastRound ? lastRound.count : 0;
           const nextIdx = lastRound ? lastRound.roundNum + 1 : 1;
-          const curColor = lastRound ? lastRound.color : target.defaultColor;
+          const curColor = lastRound ? (lastRound.nextColor || lastRound.color) : target.defaultColor;
           const ref = extractAttachRef(remainder);
           const added = expandLineToRounds(remainder, prevCount, nextIdx, curColor, {
             refCount: lookupRefRoundCount(ref)
@@ -1373,7 +1465,7 @@ export function parseCrochetPattern(sourceText) {
     const lastRound = target.rounds[target.rounds.length - 1];
     const prevCount = lastRound ? lastRound.count : 0;
     const nextIdx = lastRound ? lastRound.roundNum + 1 : 1;
-    const curColor = lastRound ? lastRound.color : target.defaultColor;
+    const curColor = lastRound ? (lastRound.nextColor || lastRound.color) : target.defaultColor;
     const ref = extractAttachRef(cleaned);
 
     const added = expandLineToRounds(cleaned, prevCount, nextIdx, curColor, {
@@ -1385,6 +1477,17 @@ export function parseCrochetPattern(sourceText) {
 
   // Clean out empty group headers like "Parts:"
   const validParts = parts.filter((p) => p.rounds.length > 0);
+  const hasExplicitBody = validParts.some((p) => p.role === 'body' || p.role === 'base');
+  if (!hasExplicitBody) {
+    const mermaidTail = validParts.find((p) =>
+      p.role === 'tail' &&
+      (p.bilobedJoinIndex > 0 || p.rounds.length >= 14 || p.rounds.some((r) => /\b(body|corset)\b/i.test(r.raw || '')))
+    );
+    if (mermaidTail) {
+      mermaidTail.role = 'body';
+      mermaidTail.isMermaidBody = true;
+    }
+  }
   if (!enableCatFace && validParts.some((p) => p.role === 'head') && validParts.some((p) => p.role === 'ear')) {
     enableCatFace = true;
   }

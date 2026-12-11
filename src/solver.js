@@ -42,9 +42,10 @@ export function resolvePartDirection(part, allParts) {
   if (part.role === 'head') {
     const firstCount = part.rounds[0]?.count || 6;
     const lastCount = part.rounds[part.rounds.length - 1]?.count || 6;
+    const hasOvalStart = (part.rounds[0]?.ovalChainLen || 0) > 0;
     const hasBase = allParts.some((p) => p.role === 'base' || p.role === 'body');
-    // Top-down head starts from small MR (e.g. 6) and ends open (e.g. 30) to attach onto base/body
-    if (hasBase && firstCount <= 8 && lastCount >= 18) return 'down';
+    // Top-down head starts from small MR (or oval chain start) and ends open (e.g. 18..30) to attach onto base/body
+    if (hasBase && (firstCount <= 8 || (hasOvalStart && firstCount <= 14)) && lastCount >= 18) return 'down';
     return 'up';
   }
   // Limbs & ears solve canonically tip-up (R1=tip at y=0, last round=opening)
@@ -310,6 +311,103 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
   const M = rounds.length;
   if (M === 0) return { rings: [], dims: getStitchDimensions(hookMm), maxRadius: 0, height: 0 };
 
+  if (part.role === 'hair') {
+    const dims = getStitchDimensions(hookMm);
+    const rings = rounds.map((rd, idx) => ({
+      roundIndex: idx,
+      roundNum: rd.roundNum,
+      r: 12,
+      y: idx * dims.sc * 0.9,
+      targetR: 12,
+      round: rd
+    }));
+    return {
+      rings,
+      dims,
+      maxRadius: 14,
+      height: rings.length * dims.sc,
+      bloTurnIdx: -1,
+      isClosedEnd: false,
+      isOpenStart: false,
+      isHairCopete: true
+    };
+  }
+
+  // Bilobed Mermaid Tail/Fins + Body (two bottom fins R1..joinIdx joining upward into tail + corset + torso)
+  if (part.isMermaidBody && part.bilobedJoinIndex && part.bilobedJoinIndex > 0 && part.bilobedJoinIndex < M) {
+    const joinIdx = part.bilobedJoinIndex;
+    const lobeRounds = rounds.slice(0, joinIdx);
+    const baseRounds = rounds.slice(joinIdx);
+
+    const lobeProfile = solveRingsCore(lobeRounds, 'tail', hookMm, stuffing, {
+      isOpenStart: false,
+      forceOpenEnd: true
+    });
+    const baseProfile = solveRingsCore(baseRounds, 'body', hookMm, stuffing, {
+      isOpenStart: true,
+      forceOpenEnd: true
+    });
+
+    const finCross = { x: 1.24, z: 0.56 };
+    const rUnion = baseProfile.rings[0].r;
+    const lobeBaseR = lobeProfile.rings[lobeProfile.rings.length - 1].r || 1;
+    lobeProfile.crossScale = {
+      x: Math.max(1.12, (rUnion * 0.50 * 1.12) / lobeBaseR),
+      z: finCross.z
+    };
+
+    const lobeOffsetX = rUnion * 0.48;
+    const finSplay = Math.max(6.5, lobeProfile.dims.sc * 1.9);
+    const lobeProfileLeft = cloneProfileWithCurve(lobeProfile, (t) => ({
+      dx: -Math.pow(1 - t, 1.35) * finSplay,
+      dz: 0
+    }));
+    const lobeProfileRight = cloneProfileWithCurve(lobeProfile, (t) => ({
+      dx: Math.pow(1 - t, 1.35) * finSplay,
+      dz: 0
+    }));
+
+    // Subtle mermaid tail S-curve across lower tail rounds + corset peak metadata
+    for (let idx = 0; idx < baseProfile.rings.length; idx++) {
+      const rg = baseProfile.rings[idx];
+      if (idx < 7) {
+        const u = idx / 7;
+        rg.offsetZ = -2.4 * Math.sin(u * Math.PI);
+      }
+      if (rg.round.isCorset) {
+        rg.corsetBoost = baseProfile.dims.dc - baseProfile.dims.sc;
+      }
+    }
+
+    const totalHeight = lobeProfile.height + baseProfile.height;
+    const combinedRings = [
+      ...lobeProfile.rings.map((rg, idx) => ({ ...rg, roundIndex: idx })),
+      ...baseProfile.rings.map((rg, idx) => ({ ...rg, roundIndex: joinIdx + idx, y: lobeProfile.height + rg.y }))
+    ];
+
+    return {
+      rings: combinedRings,
+      dims: baseProfile.dims,
+      maxRadius: Math.max(baseProfile.maxRadius, lobeOffsetX + finSplay + lobeProfile.maxRadius * lobeProfile.crossScale.x),
+      height: totalHeight,
+      bloTurnIdx: -1,
+      isClosedEnd: false,
+      isOpenStart: false,
+      bilobed: {
+        orientation: 'bottom-up',
+        joinIdx,
+        lobeProfile,
+        lobeProfileLeft,
+        lobeProfileRight,
+        baseProfile,
+        lobeOffsetX,
+        baseHeight: baseProfile.height,
+        lobeHeight: lobeProfile.height,
+        totalHeight
+      }
+    };
+  }
+
   // Bilobed wing (two identical rounded lobes R1..joinIdx joined into a flattened union base R(joinIdx+1)..end)
   if (part.bilobedJoinIndex && part.bilobedJoinIndex > 0 && part.bilobedJoinIndex < M) {
     const joinIdx = part.bilobedJoinIndex;
@@ -376,6 +474,9 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
   if (part.role === 'wing') {
     profile.crossScale = { x: 1.44, z: 0.36 };
     profile.maxRadius = profile.maxRadius * 1.44;
+  } else if (part.role === 'head' && (part.rounds[0]?.ovalChainLen || 0) > 0) {
+    profile.crossScale = { x: 1.11, z: 0.91 };
+    profile.maxRadius = profile.maxRadius * 1.11;
   }
 
   return profile;
@@ -585,6 +686,37 @@ export function assemblePattern(parsed, stuffing = 0.85) {
         position: hoodWorldPos,
         rotation: [hoodTiltX, 0, 0],
         explodedOffset: [0, 26, -34]
+      });
+      continue;
+    }
+
+    if (part.role === 'hair') {
+      const hSx = headEntry?.profile.crossScale?.x ?? 1;
+      const hSz = headEntry?.profile.crossScale?.z ?? 1;
+      const headRings = headEntry?.profile.rings || [];
+      const hairProfile = {
+        ...profile,
+        hairHost: headEntry ? {
+          minY: headMinY,
+          maxY: headMaxY,
+          height: headEntry.profile.height,
+          direction: headEntry.direction,
+          rings: headRings,
+          sx: hSx,
+          sz: hSz,
+          eyeRowNum: assembly.eyes?.rowA || null
+        } : null
+      };
+      instances.push({
+        instanceId: `${part.id}_0`,
+        displayName: part.name,
+        part,
+        profile: hairProfile,
+        direction: 'down',
+        side: 'center',
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        explodedOffset: [0, 28, 18]
       });
       continue;
     }
@@ -914,24 +1046,26 @@ export function assemblePattern(parsed, stuffing = 0.85) {
       eyeAngle = Math.max(0.32, Math.min(0.50, (assembly.eyes.separationStitches / eyeRing.round.count) * Math.PI));
     }
 
+    const hSx = headEntry.profile.crossScale?.x ?? 1;
+    const hSz = headEntry.profile.crossScale?.z ?? 1;
     const surfaceR = eyeRingR + dimsRadiusHint(hookMm) * 0.65;
     const eyeL = [
-      -Math.sin(eyeAngle) * surfaceR,
+      -Math.sin(eyeAngle) * surfaceR * hSx,
       eyeWorldY,
-      Math.cos(eyeAngle) * surfaceR
+      Math.cos(eyeAngle) * surfaceR * hSz
     ];
     const eyeR = [
-      Math.sin(eyeAngle) * surfaceR,
+      Math.sin(eyeAngle) * surfaceR * hSx,
       eyeWorldY,
-      Math.cos(eyeAngle) * surfaceR
+      Math.cos(eyeAngle) * surfaceR * hSz
     ];
 
     // Nose/mouth comfortably below eyes (respecting "one row below eyes" when given)
     const noseDrop = assembly.nose?.rowsBelowEyes
       ? assembly.nose.rowsBelowEyes * headEntry.profile.dims.sc * 1.05
-      : 3.0;
+      : (assembly.nose?.shape === 'heart' ? 3.5 : 3.0);
     const noseY = eyeWorldY - noseDrop;
-    const mouthY = noseY - 1.5;
+    const mouthY = noseY - (assembly.nose?.shape === 'heart' ? 2.0 : 1.5);
     const mouthRing = rings.reduce((best, cur) => {
       const curY = getRingWorldY(headEntry, headMinY, cur);
       const bestY = getRingWorldY(headEntry, headMinY, best);
@@ -941,15 +1075,17 @@ export function assemblePattern(parsed, stuffing = 0.85) {
     face = {
       eyeMm,
       noseColor: parsed.noseColor || '#ee789c',
+      noseShape: assembly.nose?.shape || 'oval',
+      kawaiiEyes: Boolean(assembly.eyes?.kawaii),
       hasConjunctiva: Boolean(assembly.eyes?.hasConjunctiva),
       hasEyelashes: Boolean(assembly.eyes?.hasEyelashes),
       eyeL,
       eyeR,
       eyeAngle,
-      nosePos: [0, noseY, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
-      mouthPos: [0, mouthY - 0.7, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
-      cheekL: [-Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90), mouthY - 0.3, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90)],
-      cheekR: [Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90), mouthY - 0.3, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90)],
+      nosePos: [0, noseY, (mouthRing.r * hSz) + dimsRadiusHint(hookMm) * 1.15],
+      mouthPos: [0, mouthY - 0.7, (mouthRing.r * hSz) + dimsRadiusHint(hookMm) * 1.15],
+      cheekL: [-Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90) * hSx, mouthY - 0.3, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90) * hSz],
+      cheekR: [Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90) * hSx, mouthY - 0.3, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90) * hSz],
       headBounds: {
         minY: headMinY,
         maxY: headMaxY,
@@ -957,7 +1093,9 @@ export function assemblePattern(parsed, stuffing = 0.85) {
         rings,
         direction: headEntry.direction,
         height: headEntry.profile.height,
-        maxR: headWidestRing ? headWidestRing.r : eyeRingR
+        maxR: headWidestRing ? headWidestRing.r : eyeRingR,
+        sx: hSx,
+        sz: hSz
       }
     };
   }
@@ -1022,10 +1160,54 @@ export function assemblePattern(parsed, stuffing = 0.85) {
     }
   }
 
+  // Compute 3D crocheted Star / Starfish accessory placements from Assembly & Details
+  const stars = [];
+  if (Array.isArray(assembly.stars) && assembly.stars.length > 0 && headEntry) {
+    const hSx = headEntry.profile.crossScale?.x ?? 1;
+    const hSz = headEntry.profile.crossScale?.z ?? 1;
+    const hasHair = solvedParts.some((e) => e.part.role === 'hair');
+    const starRing = headEntry.direction === 'down'
+      ? (headEntry.profile.rings[3] || headEntry.profile.rings[2])
+      : (headEntry.profile.rings[Math.max(0, headEntry.profile.rings.length - 4)] || headWidestRing);
+    const starBaseY = starRing ? getRingWorldY(headEntry, headMinY, starRing) : headMaxY - 8;
+    const starR = (starRing ? starRing.r : 16) + dimsRadiusHint(hookMm) * (hasHair ? 1.85 : 1.05);
+
+    for (let i = 0; i < assembly.stars.length; i++) {
+      const st = assembly.stars[i];
+      if (st.location === 'chest' && baseEntry) {
+        const chestPose = getPartRoundPose(baseEntry, bodyMinY, null, 0.72);
+        const chestR = chestPose.r + dimsRadiusHint(hookMm) * 0.95;
+        stars.push({
+          location: 'chest',
+          color: st.color,
+          position: [0, chestPose.worldY, chestR],
+          normal: [0, 0.08, 1],
+          scale: Math.max(0.85, (hookMm / 3.0) * 0.95),
+          explodedOffset: [0, -10, 18]
+        });
+      } else {
+        const az = i === 0 ? -0.50 : 0.50;
+        const px = Math.sin(az) * starR * hSx;
+        const py = starBaseY + 1.2;
+        const pz = Math.cos(az) * starR * hSz;
+        const norm = normalize3([Math.sin(az) * 0.68, 0.65, Math.cos(az) * 0.68]);
+        stars.push({
+          location: 'head',
+          color: st.color,
+          position: [px, py, pz],
+          normal: norm,
+          scale: Math.max(0.92, hookMm / 3.0),
+          explodedOffset: [Math.sin(az) * 14, 28, 16]
+        });
+      }
+    }
+  }
+
   // Compute overall physical model dimensions (in mm) across rotated part axes
   let maxTopY = 0;
   let maxHalfW = 0;
   for (const inst of instances) {
+    if (inst.part.role === 'hair') continue;
     const h = inst.profile.height;
     const rMax = inst.profile.maxRadius;
     const axis = rotateVecByEuler([0, 1, 0], inst.rotation);
@@ -1042,6 +1224,7 @@ export function assemblePattern(parsed, stuffing = 0.85) {
     instances,
     face,
     flowers,
+    stars,
     dimensionsMm: {
       height: Math.round(maxTopY * 10) / 10,
       width: Math.round(maxHalfW * 20) / 10
