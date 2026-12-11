@@ -127,6 +127,16 @@ export class YarnMaterialLibrary {
       side: THREE.DoubleSide,
       depthWrite: false
     });
+
+    this.stepMarkerMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#ff5e9c'),
+      emissive: new THREE.Color('#c9487c'),
+      emissiveIntensity: 0.48,
+      roughness: 0.32,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.88
+    });
   }
 
   getYarnMaterial(hex, highlighted = false) {
