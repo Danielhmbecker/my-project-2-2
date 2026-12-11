@@ -18,10 +18,9 @@ function cleanLine(raw) {
  */
 function inferPartRole(name) {
   const s = name.toLowerCase();
-  if (/\b(base|liner|cup|capacillo|body|torso|pot|trunk)\b/.test(s)) {
-    return /\b(base|liner|cup|capacillo|pot)\b/.test(s) ? 'base' : 'body';
-  }
+  if (/\b(base|liner|cup|capacillo|pot|trunk)\b/.test(s)) return 'base';
   if (/\b(head|cabeza|frosting|cap|dome|top)\b/.test(s)) return 'head';
+  if (/\b(body|torso)\b/.test(s)) return 'body';
   if (/\b(ear|oreja|ears|orejas)\b/.test(s)) return 'ear';
   if (/\b(arm|brazo|arms|brazos|hand|wing)\b/.test(s)) return 'arm';
   if (/\b(leg|pierna|legs|piernas|foot|feet|patita)\b/.test(s)) return 'leg';
