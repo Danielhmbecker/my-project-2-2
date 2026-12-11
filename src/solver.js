@@ -250,10 +250,12 @@ export function assemblePattern(parsed) {
 
   const baseEntry = solvedParts.find((e) => e.part.role === 'base' || e.part.role === 'body');
   const headEntry = solvedParts.find((e) => e.part.role === 'head') || (!baseEntry ? solvedParts[0] : null);
+  const faceTarget = headEntry || baseEntry;
 
   // Determine vertical anchor coordinates
   const baseTopY = baseEntry ? baseEntry.profile.height : 0;
   const baseTopR = baseEntry ? baseEntry.profile.rings[baseEntry.profile.rings.length - 1].r : 18;
+  const baseMaxR = baseEntry ? baseEntry.profile.maxRadius : 18;
 
   let headMinY = 0;
   let headMaxY = 0;
@@ -261,8 +263,8 @@ export function assemblePattern(parsed) {
   let headCrownY = 0;
   let headNeckIdx = -1;
 
-  if (headEntry) {
-    const rings = headEntry.profile.rings;
+  if (faceTarget) {
+    const rings = faceTarget.profile.rings;
     for (let i = 2; i < rings.length - 3; i++) {
       if (rings[i].r < rings[i - 1].r * 0.85 && rings[i].r < rings[i + 1].r * 0.85) {
         headNeckIdx = i;
@@ -270,15 +272,17 @@ export function assemblePattern(parsed) {
       }
     }
 
-    if (headEntry.direction === 'up' && headNeckIdx >= 0 && baseEntry) {
+    if (faceTarget === baseEntry) {
+      headMinY = 0;
+    } else if (faceTarget.direction === 'up' && headNeckIdx >= 0 && baseEntry) {
       // Bottom-up head with lower body core (R1-5) nestled inside cupcake liner & neck (R6) at rim!
       const neckY = rings[headNeckIdx].y;
       headMinY = Math.max(2.0, baseTopY - neckY - 1.2);
     } else {
-      const seamEmbed = baseEntry ? Math.min(2.2, headEntry.profile.dims.sc * 0.45) : 0;
+      const seamEmbed = baseEntry ? Math.min(2.2, faceTarget.profile.dims.sc * 0.45) : 0;
       headMinY = Math.max(0, baseTopY - seamEmbed);
     }
-    headMaxY = headMinY + headEntry.profile.height;
+    headMaxY = headMinY + faceTarget.profile.height;
 
     const searchStart = headNeckIdx >= 0 ? headNeckIdx + 1 : 0;
     let bestRing = rings[Math.floor((searchStart + rings.length - 1) * 0.5)];
@@ -286,9 +290,9 @@ export function assemblePattern(parsed) {
       if (!bestRing || rings[i].r >= bestRing.r) bestRing = rings[i];
     }
     headWidestRing = bestRing;
-    headCrownY = headEntry.direction === 'down'
-      ? headMinY + (headEntry.profile.height - (rings[searchStart] ? rings[searchStart].y : rings[2].y))
-      : headMinY + (rings[Math.max(searchStart, rings.length - 4)]?.y || headEntry.profile.height * 0.85);
+    headCrownY = faceTarget.direction === 'down'
+      ? headMinY + (faceTarget.profile.height - (rings[searchStart] ? rings[searchStart].y : rings[2].y))
+      : headMinY + (rings[Math.max(searchStart, rings.length - 4)]?.y || faceTarget.profile.height * 0.85);
   }
 
   const instances = [];
@@ -362,12 +366,27 @@ export function assemblePattern(parsed) {
         rotation = [0.06, 0, -sideSign * 0.42];
         explodedOffset = [sideSign * 22, 34, 0];
       } else if (part.role === 'arm') {
-        partDir = 'down'; // open cuff (R5) at local y=0 anchored to shoulder, closed tip (R1) at +height extending outward!
-        const seamY = baseEntry ? baseTopY - 2.5 : headMinY + 4;
-        const anchorR = (baseEntry ? baseTopR : 18) - 1.2;
-        position = [sideSign * anchorR, seamY, 4.5];
-        rotation = [0.22, 0, -sideSign * 2.05];
-        explodedOffset = [sideSign * 30, 6, 4];
+        partDir = 'down'; // open cuff at local y=0 anchored to body, closed tip at +height!
+        if (!headEntry && baseEntry) {
+          // Single-body chubby plush (like Buzz egg): stubby forward-angled chest arms
+          const chestY = baseTopY * 0.34;
+          const chestRing = baseEntry.profile.rings.reduce((best, cur) => {
+            const cy = baseEntry.direction === 'down' ? baseTopY - cur.y : cur.y;
+            const by = baseEntry.direction === 'down' ? baseTopY - best.y : best.y;
+            return Math.abs(cy - chestY) < Math.abs(by - chestY) ? cur : best;
+          }, baseEntry.profile.rings[0]);
+          const rChest = chestRing.r;
+          const armAngle = 0.62;
+          position = [sideSign * Math.sin(armAngle) * (rChest - 1.2), chestY, Math.cos(armAngle) * (rChest - 1.2)];
+          rotation = [Math.PI / 2 - 0.12, sideSign * 0.45, 0];
+          explodedOffset = [sideSign * 24, 0, 18];
+        } else {
+          const seamY = baseEntry ? baseTopY - 2.5 : headMinY + 4;
+          const anchorR = (baseEntry ? baseTopR : 18) - 1.2;
+          position = [sideSign * anchorR, seamY, 4.5];
+          rotation = [0.22, 0, -sideSign * 2.05];
+          explodedOffset = [sideSign * 30, 6, 4];
+        }
       } else if (part.role === 'leg') {
         partDir = 'down'; // open base (R4) at local y=0 anchored to cupcake base, closed toe (R1) at +height pointing forward!
         const rBase = baseEntry ? (baseEntry.profile.rings[Math.min(5, baseEntry.profile.rings.length - 1)]?.r || 20) : 18;
@@ -396,17 +415,31 @@ export function assemblePattern(parsed) {
     }
   }
 
-  // Compute Safety Eye & Face placements on the head
+  // Compute Safety Eye & Face placements on the head (or single-body plush)
   let face = null;
-  if (headEntry) {
-    const rings = headEntry.profile.rings;
+  if (faceTarget) {
+    const rings = faceTarget.profile.rings;
     const mainStartIdx = headNeckIdx >= 0 ? headNeckIdx + 1 : 0;
-    const eyeRing = headWidestRing || rings[Math.min(rings.length - 2, Math.floor((mainStartIdx + rings.length - 1) * 0.52))];
-    const eyeWorldY = headEntry.direction === 'down'
-      ? headMinY + (headEntry.profile.height - eyeRing.y)
+
+    // If the body/head has an explicit front colorwork face window (e.g. Purple hood + Peach face), center eyes inside it!
+    const colorWindowIndices = [];
+    for (let i = 0; i < rings.length; i++) {
+      if (rings[i].round.stitchColors && new Set(rings[i].round.stitchColors.map((c) => c.name)).size >= 2) {
+        colorWindowIndices.push(i);
+      }
+    }
+
+    let eyeRing = headWidestRing || rings[Math.min(rings.length - 2, Math.floor((mainStartIdx + rings.length - 1) * 0.52))];
+    if (colorWindowIndices.length > 0) {
+      const midIdx = colorWindowIndices[Math.floor(colorWindowIndices.length * 0.42)];
+      eyeRing = rings[midIdx] || eyeRing;
+    }
+
+    const eyeWorldY = faceTarget.direction === 'down'
+      ? headMinY + (faceTarget.profile.height - eyeRing.y)
       : headMinY + eyeRing.y;
     const eyeRingR = eyeRing.r;
-    const eyeAngle = 0.36; // ~20.6 degrees each side (~5-6 stitches apart)
+    const eyeAngle = colorWindowIndices.length > 0 ? 0.34 : 0.36;
 
     const surfaceR = eyeRingR + dimsRadiusHint(hookMm) * 0.65;
     const eyeL = [
@@ -420,12 +453,18 @@ export function assemblePattern(parsed) {
       Math.cos(eyeAngle) * surfaceR
     ];
 
-    // Nose/mouth comfortably below eyes
     const mouthY = eyeWorldY - 4.2;
     const mouthRing = rings.reduce((best, cur) => {
-      const curY = headEntry.direction === 'down' ? headMinY + (headEntry.profile.height - cur.y) : headMinY + cur.y;
-      const bestY = headEntry.direction === 'down' ? headMinY + (headEntry.profile.height - best.y) : headMinY + best.y;
+      const curY = faceTarget.direction === 'down' ? headMinY + (faceTarget.profile.height - cur.y) : headMinY + cur.y;
+      const bestY = faceTarget.direction === 'down' ? headMinY + (faceTarget.profile.height - best.y) : headMinY + best.y;
       return Math.abs(curY - mouthY) < Math.abs(bestY - mouthY) ? cur : best;
+    }, eyeRing);
+
+    const chestY = headMinY + faceTarget.profile.height * 0.32;
+    const chestRing = rings.reduce((best, cur) => {
+      const curY = faceTarget.direction === 'down' ? headMinY + (faceTarget.profile.height - cur.y) : headMinY + cur.y;
+      const bestY = faceTarget.direction === 'down' ? headMinY + (faceTarget.profile.height - best.y) : headMinY + best.y;
+      return Math.abs(curY - chestY) < Math.abs(bestY - chestY) ? cur : best;
     }, eyeRing);
 
     face = {
@@ -439,15 +478,21 @@ export function assemblePattern(parsed) {
       mouthPos: [0, mouthY - 0.7, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
       cheekL: [-Math.sin(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92), mouthY - 0.2, Math.cos(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92)],
       cheekR: [Math.sin(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92), mouthY - 0.2, Math.cos(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92)],
+      chestButtons: {
+        left: [-4.8, chestY, chestRing.r + dimsRadiusHint(hookMm) * 1.15],
+        right: [4.8, chestY, chestRing.r + dimsRadiusHint(hookMm) * 1.15]
+      },
       headBounds: {
         minY: headMinY,
         maxY: headMaxY,
         crownY: headCrownY,
         neckIdx: headNeckIdx,
         rings,
-        direction: headEntry.direction,
-        height: headEntry.profile.height,
-        maxR: headWidestRing ? headWidestRing.r : eyeRingR
+        direction: faceTarget.direction,
+        height: faceTarget.profile.height,
+        maxR: headWidestRing ? headWidestRing.r : eyeRingR,
+        targetPartId: faceTarget.part.id,
+        targetRole: faceTarget.part.role
       }
     };
   }

@@ -291,12 +291,30 @@ function detectLineColors(text) {
   return single ? [single] : [];
 }
 
+function splitOutsideParens(str) {
+  const out = [];
+  let cur = '';
+  let depth = 0;
+  for (const ch of str) {
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
 /**
  * Parse a single round expression with multiple in-round color segments,
  * e.g. "10 sc [Purple], 10 sc [Peach], 10 sc [Purple]" or "[Purple] 10 sc, [Peach] 10 sc".
  */
 function parseMultiColorRound(rawExpr, defaultColor) {
-  const tokens = rawExpr.split(',').map((t) => t.trim()).filter(Boolean);
+  const tokens = splitOutsideParens(rawExpr);
   const seenColors = new Set();
   for (const tok of tokens) {
     const c = detectLineColors(tok);

@@ -156,6 +156,10 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
   for (let m = 0; m < meridian.length; m++) {
     const pt = meridian[m];
     const vCoord = m / Math.max(1, meridian.length - 1);
+    const roundRef = (m >= 1 && m - 1 < visibleCount) ? rings[m - 1].round : null;
+    const stitchCols = (!overrideHex && roundRef?.stitchColors) ? roundRef.stitchColors : null;
+    const baseAngle = (m - 1 >= 0 && roundRef) ? (-Math.PI / 2 + ((m - 1) % 2) * (Math.PI / Math.max(1, roundRef.stitches.length))) : -Math.PI / 2;
+
     for (let s = 0; s <= radialSegments; s++) {
       const theta = (s / radialSegments) * Math.PI * 2;
       const idx = m * rowStride + s;
@@ -163,9 +167,17 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
       positions[idx * 3 + 1] = pt.y;
       positions[idx * 3 + 2] = Math.sin(theta) * pt.r;
 
-      colors[idx * 3] = pt.color.r;
-      colors[idx * 3 + 1] = pt.color.g;
-      colors[idx * 3 + 2] = pt.color.b;
+      let vCol = pt.color;
+      if (stitchCols && stitchCols.length > 0) {
+        const twoPi = Math.PI * 2;
+        const rel = (((theta - baseAngle) % twoPi) + twoPi) % twoPi;
+        const stIdx = Math.floor((rel / twoPi) * stitchCols.length) % stitchCols.length;
+        vCol = new THREE.Color(stitchCols[stIdx].hex).multiplyScalar(darkenFactor);
+      }
+
+      colors[idx * 3] = vCol.r;
+      colors[idx * 3 + 1] = vCol.g;
+      colors[idx * 3 + 2] = vCol.b;
 
       uvs[idx * 2] = (s / radialSegments) * 6;
       uvs[idx * 2 + 1] = vCoord * 4;
@@ -219,10 +231,10 @@ function computeStitchPlacements(inst, overrideHex = null) {
 
     const stitches = curRing.round.stitches;
     const N = stitches.length;
-    const ringCol = new THREE.Color(overrideHex || curRing.round.color.hex);
+    const defaultColHex = overrideHex || curRing.round.color.hex;
 
-    // Spiral phase offset so stitches naturally progress helically
-    const baseAngle = (k * 0.41) % (Math.PI * 2);
+    // Back-seam start (-Z) with half-stitch brick stagger so front colorwork windows align cleanly at +Z
+    const baseAngle = -Math.PI / 2 + (k % 2) * (Math.PI / Math.max(1, N));
 
     // Outward normal in (r, y) meridian plane
     const dR = curRY.r - prevRY.r;
@@ -276,6 +288,9 @@ function computeStitchPlacements(inst, overrideHex = null) {
         zAxis.clone().multiplyScalar(scaleZ)
       );
       mat.setPosition(pBase);
+
+      const stColorHex = overrideHex || curRing.round.stitchColors?.[j]?.hex || defaultColHex;
+      const ringCol = new THREE.Color(stColorHex);
 
       placements.push({
         roundIndex: k,
@@ -339,7 +354,7 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
     const ry = getLocalRingRY(ring, inst.profile, inst.direction);
     const stitches = ring.round.stitches;
     const N = stitches.length;
-    const baseAngle = (k * 0.41) % (Math.PI * 2);
+    const baseAngle = -Math.PI / 2 + (k % 2) * (Math.PI / Math.max(1, N));
 
     const curNodes = [];
     for (let j = 0; j < N; j++) {
@@ -562,6 +577,20 @@ function buildFaceAndSprinkles(assembled, materials, options) {
     }
   }
 
+  // 4. Embroidered Chest Buttons (e.g. Buzz Lightyear Blue & Red suit buttons)
+  if (options.showButtons && face.chestButtons) {
+    const btnGeo = new THREE.CapsuleGeometry(0.95, 2.8, 6, 8);
+    const blueBtn = new THREE.Mesh(btnGeo, materials.getSprinkleMaterial('#1d4fb8'));
+    blueBtn.position.set(...face.chestButtons.left);
+    blueBtn.castShadow = true;
+    detailsGroup.add(blueBtn);
+
+    const redBtn = new THREE.Mesh(btnGeo, materials.getSprinkleMaterial('#cf2a30'));
+    redBtn.position.set(...face.chestButtons.right);
+    redBtn.castShadow = true;
+    detailsGroup.add(redBtn);
+  }
+
   return detailsGroup;
 }
 
@@ -579,7 +608,8 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     maxGlobalRound = Infinity,
     showEyes = true,
     showCatFace = true,
-    showSprinkles = true
+    showSprinkles = true,
+    showButtons = false
   } = options;
 
   const root = new THREE.Group();
@@ -688,14 +718,15 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     partControllers.push({ inst, group: partGroup });
   }
 
-  // Add Safety Eyes, Cat Face & Sprinkles once head is mostly built (or visible in full/exploded)
+  // Add Safety Eyes, Cat Face, Buttons & Sprinkles once target part is mostly built
+  const targetPartId = assembled.face?.headBounds?.targetPartId;
   let headVisible = false;
   let headStartRound = 0;
   let headTotalRounds = 0;
   let cursor = 0;
   for (const inst of assembled.instances) {
     const rLen = inst.profile.rings.length;
-    if (inst.part.role === 'head') {
+    if ((targetPartId && inst.part.id === targetPartId) || (!targetPartId && inst.part.role === 'head')) {
       headStartRound = cursor;
       headTotalRounds = rLen;
       headVisible = visibleParts[inst.instanceId] !== false && visibleParts[inst.part.id] !== false;
@@ -708,10 +739,12 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     const details = buildFaceAndSprinkles(assembled, materials, {
       showEyes,
       showCatFace,
-      showSprinkles
+      showSprinkles,
+      showButtons
     });
     if (exploded) {
-      details.position.set(0, 22, 0);
+      const targetInst = assembled.instances.find((i) => i.part.id === targetPartId);
+      if (targetInst) details.position.set(...targetInst.explodedOffset);
     }
     root.add(details);
   }
