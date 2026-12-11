@@ -28,6 +28,18 @@
       "created_at": "2026-12-11T14:20:44.255Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "d626c194-6219-4648-90e1-ed92f51fa107",
+      "role": "user",
+      "content": "￼ https://youtu.be/2iMPoicEmO0?si=x2xRccCl-IWgpiVh is the video tho so the finish product looks different ?",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T14:23:08.264Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
