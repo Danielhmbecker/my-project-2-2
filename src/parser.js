@@ -262,8 +262,8 @@ function extractDeclaredCount(expr) {
  */
 function detectModifiers(text) {
   let loopMode = 'both';
-  if (/\b(BLO|Back loops?\s*only)\b/i.test(text)) loopMode = 'BLO';
-  else if (/\b(FLO|Front loops?\s*only)\b/i.test(text)) loopMode = 'FLO';
+  if (/\b(BLO|(?:remaining\s+)?back\s+loops?(?:\s*only)?)\b/i.test(text)) loopMode = 'BLO';
+  else if (/\b(FLO|(?:remaining\s+)?front\s+loops?(?:\s*only)?)\b/i.test(text)) loopMode = 'FLO';
 
   let primaryStitch = 'sc';
   if (/\bhdc\b/i.test(text)) primaryStitch = 'hdc';
@@ -274,8 +274,20 @@ function detectModifiers(text) {
   return { loopMode, primaryStitch, isMR };
 }
 
-const ROUND_PREFIX_RE = /^(?:R(?:nd|ow|ound)?\.?\s*)(\d+)(?:\s*(?:[-–—]|to)\s*(?:R(?:nd|ow|ound)?\.?\s*)?(\d+|end))?\s*[:.]\s*(.*)$/i;
-const ROUND_HEADER_ONLY_RE = /^(?:R(?:nd|ow|ound)?\.?\s*\d+(?:\s*(?:[-–—]|to)\s*(?:R(?:nd|ow|ound)?\.?\s*)?(?:\d+|end))?)$/i;
+/**
+ * Extract an attachment round reference like "(from R8 of body)" or "remaining front loops from R9 of body".
+ */
+function extractAttachRef(text) {
+  const m = text.match(/\b(?:from|in|into|on)\s+(?:the\s+)?(?:remaining\s+)?(?:front|back)?\s*(?:loops?\s+(?:of|from)\s+)?R(?:nd|ow|ound)?\.?\s*(\d+)(?:\s+of\s+(?:the\s+)?([a-zA-Z]+))?/i)
+    || text.match(/\bR(?:nd|ow|ound)?\.?\s*(\d+)\s+of\s+(?:the\s+)?([a-zA-Z]+)\b/i);
+  if (!m) return null;
+  const roundNum = parseInt(m[1], 10);
+  const targetRole = m[2] ? inferPartRole(m[2]) : 'body';
+  return { roundNum, targetRole: targetRole === 'generic' ? 'body' : targetRole };
+}
+
+const ROUND_PREFIX_RE = /^(?:(?:R(?:nd|ow|ound)?\.?\s*)(\d+)(?:\s*(?:[-–—]|to)\s*(?:R(?:nd|ow|ound)?\.?\s*)?(\d+|end))?(?:\s*\(([^)]*)\))?|((?:Union|Join(?:ing)?)\s+Round)(?:\s*(\d+))?)\s*[:.]\s*(.*)$/i;
+const ROUND_HEADER_ONLY_RE = /^(?:R(?:nd|ow|ound)?\.?\s*\d+(?:\s*(?:[-–—]|to)\s*(?:R(?:nd|ow|ound)?\.?\s*)?(?:\d+|end))?(?:\s*\([^)]*\))?|(?:Union|Join(?:ing)?)\s+Round(?:\s*\d+)?)$/i;
 
 const DEFAULT_COLOR_CHANGE_CYCLE = [
   { name: 'Yellow', hex: '#f5cb5c' },
@@ -322,23 +334,32 @@ function detectLineColors(text) {
 /**
  * Expand a single instruction line into one or more validated round objects.
  */
-function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
+function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor, context = {}) {
   const rounds = [];
   let text = line.trim();
 
-  // Check round label prefix: "R1:", "R1-5:", "R7–R12:", "R6-end:", "Rnd 3:"
+  // Check round label prefix: "R1:", "R5 (Union Round):", "Union Round:", "R7–R12:", "R6-end:", "Rnd 3:"
   let startRound = nextRoundIndex;
   let endRound = null;
   let isOpenEnd = false;
+  let isUnionRound = false;
 
   const prefixMatch = text.match(ROUND_PREFIX_RE);
   if (prefixMatch) {
-    startRound = parseInt(prefixMatch[1], 10);
-    if (prefixMatch[2]) {
-      if (prefixMatch[2].toLowerCase() === 'end') isOpenEnd = true;
-      else endRound = parseInt(prefixMatch[2], 10);
+    if (prefixMatch[1]) {
+      startRound = parseInt(prefixMatch[1], 10);
+      if (prefixMatch[2]) {
+        if (prefixMatch[2].toLowerCase() === 'end') isOpenEnd = true;
+        else endRound = parseInt(prefixMatch[2], 10);
+      }
+      if (prefixMatch[3] && /\b(union|join)/i.test(prefixMatch[3])) {
+        isUnionRound = true;
+      }
+    } else if (prefixMatch[4]) {
+      isUnionRound = true;
+      if (prefixMatch[5]) startRound = parseInt(prefixMatch[5], 10);
     }
-    text = prefixMatch[3].trim();
+    text = (prefixMatch[6] || '').trim();
   }
 
   // Detect "(6 rounds)" / "(5 rows)" note in text
@@ -346,20 +367,44 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
   const explicitParenRounds = parenRoundsMatch ? parseInt(parenRoundsMatch[1], 10) : null;
 
   const { loopMode, primaryStitch, isMR } = detectModifiers(text);
+  const attachRef = extractAttachRef(text);
   const lineColors = detectLineColors(text);
   const activeColor = lineColors[0] || currentColor || DEFAULT_PART_COLOR;
 
-  // Strip color and "(N rounds)" annotations before parsing stitch tokens
+  // Strip color, "(N rounds)", "(from R8 of body)", and introductory "Work in ...:" annotations before parsing stitch tokens
   let stitchText = text
     .replace(/\[[^\]]+\]/g, '')
     .replace(/@[a-zA-Z0-9#_-]+/g, '')
     .replace(/\(\s*\d+\s*(?:rounds?|rows?|rnds?)\s*\)/gi, '')
-    .replace(/\((?:[^)]*(?:change\s*colors?|color|yarn|turquoise|lilac|fuchsia|carmine|carmin|cream|aqua|pink|yellow|coral|turquesa|lila|fiusha|crudo)[^)]*)\)/gi, '')
+    .replace(/\(\s*(?:from|in|into|on)\s+[^)]*\bR(?:nd|ow|ound)?\.?\s*\d+[^)]*\)/gi, '')
+    .replace(/^work\s+in\s+[^:]+:\s*/i, '')
+    .replace(/\((?:[^)]*(?:change\s*colors?|color|yarn|turquoise|lilac|fuchsia|carmine|carmin|cream|aqua|pink|yellow|green|coral|turquesa|lila|fiusha|crudo)[^)]*)\)/gi, '')
     .trim();
 
   // If no round range prefix was given, allow trailing "(N rounds)" or "work N rounds" to set range
   if (!endRound && !isOpenEnd && explicitParenRounds && explicitParenRounds > 1 && !stitchText.includes('->')) {
     endRound = startRound + explicitParenRounds - 1;
+  }
+
+  // Case 0: Cord shorthand like "ch 6, work back with sl st, repeat in 4 rows, join into cord shape"
+  const cordMatch = stitchText.match(/\bch\s+(\d+)\b.*\b(?:cord|repeat\s+in\s+(\d+)\s+rows?)/i);
+  if (cordMatch && !/\baround\b/i.test(stitchText)) {
+    const cordLen = Math.max(2, parseInt(cordMatch[1], 10));
+    const cordCols = cordMatch[2] ? Math.max(3, Math.min(8, parseInt(cordMatch[2], 10))) : 4;
+    for (let i = 0; i < cordLen; i++) {
+      rounds.push(buildRoundRecord({
+        roundNum: startRound + i,
+        stitches: Array(cordCols).fill('sc'),
+        prevCount: i === 0 ? 0 : cordCols,
+        isMR: i === 0,
+        loopMode: 'both',
+        color: activeColor,
+        raw: line,
+        declared: null,
+        isUnionRound: false
+      }));
+    }
+    return rounds;
   }
 
   // Case A-pro: Single-part prose like "MR, 8sc. Work 7 rounds with color changes"
@@ -392,9 +437,10 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
   }
 
   // Case A: "R6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia)"
-  // or "R6-11: BLO, hdc [Turquoise, Lilac, Fuchsia]" or "R6-11: BLO, 30 hdc [...]"
-  const hasExplicitCount = /\d/.test(stitchText.replace(/\b2\s*tog\b/gi, ''));
-  const parsedDirectCheck = hasExplicitCount ? parseRoundExpression(stitchText) : [];
+  // or "R6-11: BLO, hdc [Turquoise, Lilac, Fuchsia]" or "R8–R9: BLO, 22 sc [Leaf Green] (22)"
+  const rangeExprClean = stitchText.replace(/\(\s*\d+\s*(?:sts?|stitches?)?\s*\)\s*\.?$/i, '').trim();
+  const hasExplicitCount = /\d/.test(rangeExprClean.replace(/\b2\s*tog\b/gi, ''));
+  const parsedDirectCheck = hasExplicitCount ? parseRoundExpression(rangeExprClean) : [];
   if ((isOpenEnd || (endRound && endRound > startRound)) && (stitchText.includes('->') === false)) {
     const totalColors = Math.max(1, lineColors.length);
     const totalRounds = isOpenEnd
@@ -412,7 +458,9 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
         ? [...parsedDirectCheck]
         : Array(perRoundCount).fill(primaryStitch);
 
-      const roundLoop = i === 0 ? loopMode : 'both';
+      // Keep BLO/FLO across explicit short ranges like "R8-R9: BLO, 22 sc" so both rounds expose front loops
+      const keepLoopAcross = !isOpenEnd && totalRounds <= 2;
+      const roundLoop = (i === 0 || keepLoopAcross) ? loopMode : 'both';
       const roundNum = startRound + i;
       rounds.push(buildRoundRecord({
         roundNum,
@@ -429,11 +477,6 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
   }
 
   // Case B: Arrow chains & "more rows of N" shorthand!
-  // Examples:
-  // "MR, 6 sc -> 12 -> 18 -> 24 -> 24 sc"
-  // "MR, 4 sc -> 6 (R2) -> 9 (R3)"
-  // "MR, 7 sc, 4 more rows of 7 sc"
-  // "MR, 5 sc -> 10 (R2) -> 2 rows of 10 sc"
   if (/->|\bmore\s+rows?\s+of\b|\brows?\s+of\b/i.test(stitchText)) {
     const segments = stitchText.split(/\s*->\s*/);
     let runningPrev = prevCount;
@@ -442,7 +485,6 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
     for (let sIdx = 0; sIdx < segments.length; sIdx++) {
       let seg = segments[sIdx].trim();
 
-      // Handle "MR, 7 sc, 4 more rows of 7 sc"
       const moreMatch = seg.match(/^(.*?)[,;]\s*(\d+)\s+(?:more\s+)?(?:rows?|rounds?|rnds?)\s+(?:of\s+)?(.+)$/i);
       if (moreMatch) {
         const firstPart = moreMatch[1].trim();
@@ -483,7 +525,6 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
         continue;
       }
 
-      // Handle "2 rows of 10 sc" as its own arrow segment
       const rowsOfMatch = seg.match(/^(\d+)\s+(?:more\s+)?(?:rows?|rounds?|rnds?)\s+(?:of\s+)?(.+)$/i);
       if (rowsOfMatch) {
         const extraRows = parseInt(rowsOfMatch[1], 10);
@@ -507,10 +548,8 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
         continue;
       }
 
-      // Remove round marker "(R2)", "(R3)" inside arrow segment
       seg = seg.replace(/\(\s*R\d+\s*\)/gi, '').trim();
 
-      // Either full stitch expression ("MR, 6 sc") or plain target number ("12", "24 sc")
       const numOnly = seg.match(/^(\d+)\s*(sc|hdc|dc|tr)?$/i);
       let stitches;
       if (numOnly) {
@@ -541,14 +580,74 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
     return rounds;
   }
 
-  // Case C: Single round expression (e.g., "R3: (1 sc, 1 inc) x6 (18)" or "R10: 36 sc")
+  // Case C: Single round expression (including "(motif) repeat around", Union Round, or standard single round)
   const declared = extractDeclaredCount(stitchText);
   const exprWithoutDeclared = declared !== null
     ? stitchText.replace(/\(\s*\d+\s*(?:sts?|stitches?)?\s*\)\s*\.?$/i, '').trim()
     : stitchText;
 
+  // Check for "(motif) [repeat] around" (e.g., "(1 sc, inc) around (33)" or "(ch 3, skip 1, sl st in next) repeat around")
+  const aroundMatch = exprWithoutDeclared.match(/[([]([^)\]]+)[)\]]\s*(?:repeat\s+)?around\b/i);
+  if (aroundMatch) {
+    const motifRaw = aroundMatch[1].trim();
+    const motifSt = parseSimpleTokenList(motifRaw);
+    if (motifSt.length > 0) {
+      let motifConsumed = 0;
+      let motifProduced = 0;
+      let chCount = 0;
+      for (const s of motifSt) {
+        const st = stitchStats(s);
+        motifConsumed += st.consumed;
+        motifProduced += st.produced;
+        if (s === 'ch') chCount++;
+      }
+
+      const refCount = context.refCount || prevCount || 0;
+      let reps = 6;
+      if (declared !== null && motifProduced > 0) {
+        reps = Math.max(1, Math.round(declared / motifProduced));
+      } else if (refCount > 0 && motifConsumed > 0) {
+        reps = Math.max(3, Math.round(refCount / motifConsumed));
+      } else if (refCount > 0 && motifProduced > 0) {
+        reps = Math.max(3, Math.round(refCount / motifProduced));
+      }
+
+      const isScallop = chCount >= 2 && motifSt.includes('slst');
+      const expanded = [];
+      for (let i = 0; i < reps; i++) {
+        for (const s of motifSt) {
+          if (s !== 'skip') expanded.push(s);
+        }
+      }
+
+      rounds.push(buildRoundRecord({
+        roundNum: startRound,
+        stitches: expanded,
+        prevCount: prevCount > 0 ? prevCount : 0,
+        isMR,
+        loopMode,
+        color: activeColor,
+        raw: line,
+        declared,
+        isUnionRound: false,
+        attachRef,
+        scallopMeta: isScallop ? { count: reps, chainLen: chCount } : null
+      }));
+      return rounds;
+    }
+  }
+
   const singleHasCount = /\d/.test(exprWithoutDeclared.replace(/\b2\s*tog\b/gi, '')) || /\binc\b|\bdec\b/i.test(exprWithoutDeclared);
   let stitches = singleHasCount ? parseRoundExpression(exprWithoutDeclared) : [];
+
+  // For Union Rounds with an explicit declared count (e.g., leg union round with descriptive prose), trust declared count cleanly
+  if (isUnionRound && declared !== null) {
+    const producedCheck = stitches.reduce((acc, s) => acc + stitchStats(s).produced, 0);
+    if (producedCheck !== declared) {
+      stitches = Array(declared).fill(primaryStitch);
+    }
+  }
+
   if (stitches.length === 0 && declared !== null) {
     stitches = synthesizeTransitionStitches(prevCount, declared, primaryStitch);
   }
@@ -565,14 +664,28 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
       loopMode,
       color: activeColor,
       raw: line,
-      declared
+      declared,
+      isUnionRound,
+      attachRef
     }));
   }
 
   return rounds;
 }
 
-function buildRoundRecord({ roundNum, stitches, prevCount, isMR, loopMode, color, raw, declared }) {
+function buildRoundRecord({
+  roundNum,
+  stitches,
+  prevCount,
+  isMR,
+  loopMode,
+  color,
+  raw,
+  declared,
+  isUnionRound = false,
+  attachRef = null,
+  scallopMeta = null
+}) {
   let consumed = 0;
   let produced = 0;
   for (const st of stitches) {
@@ -583,9 +696,13 @@ function buildRoundRecord({ roundNum, stitches, prevCount, isMR, loopMode, color
 
   let status = 'ok';
   let validationMsg = `${produced} sts`;
-  if (!isMR && prevCount > 0 && consumed !== prevCount) {
+  const effectivePrev = isUnionRound && prevCount > 0 ? prevCount * 2 : prevCount;
+  if (!isMR && !isUnionRound && !scallopMeta && effectivePrev > 0 && consumed !== effectivePrev) {
     status = 'warn';
-    validationMsg = `Consumes ${consumed} of ${prevCount} sts → ${produced}`;
+    validationMsg = `Consumes ${consumed} of ${effectivePrev} sts → ${produced}`;
+  } else if (isUnionRound && effectivePrev > 0 && consumed !== effectivePrev && prevCount > 0 && consumed !== prevCount) {
+    status = 'warn';
+    validationMsg = `Union consumes ${consumed} sts → ${produced}`;
   } else if (declared !== null && declared !== produced) {
     status = 'error';
     validationMsg = `Count mismatch: got ${produced}, expected (${declared})`;
@@ -597,6 +714,9 @@ function buildRoundRecord({ roundNum, stitches, prevCount, isMR, loopMode, color
     count: produced,
     consumed,
     isMR,
+    isUnionRound,
+    attachRef,
+    scallopMeta,
     loopMode,
     primaryStitch: stitches.some((s) => s.startsWith('hdc'))
       ? 'hdc'
