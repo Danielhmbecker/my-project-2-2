@@ -182,6 +182,12 @@ const BUILTIN_TABS = [
   { id: 'adagatina', name: 'Adagatina', folderId: 'gabbys-dollhouse', patternText: ADAGATINA_PATTERN }
 ];
 
+const PLAY_SPEEDS = [
+  { id: 'slow', label: 'Slow', ms: 1500, title: 'Slow auto-build (1.5s / round)' },
+  { id: 'med', label: 'Med', ms: 600, title: 'Medium auto-build (0.6s / round)' },
+  { id: 'fast', label: 'Fast', ms: 190, title: 'Fast auto-build (0.19s / round)' }
+];
+
 // Application State
 const state = {
   folders: [],
@@ -207,6 +213,8 @@ const state = {
   colorOverrides: {},
   highlightPartId: null,
   highlightRoundNum: null,
+  stepMode: false,
+  playSpeedIdx: 0,
   maxGlobalRound: 9999,
   totalTimelineRounds: 1,
   roundTimeline: [],
@@ -250,9 +258,17 @@ const dom = {
   themeBtn: document.getElementById('themeBtn'),
   snapshotBtn: document.getElementById('snapshotBtn'),
   roundScrubber: document.getElementById('roundScrubber'),
+  scrubberColorDot: document.getElementById('scrubberColorDot'),
+  scrubberPartBadge: document.getElementById('scrubberPartBadge'),
   scrubberLabel: document.getElementById('scrubberLabel'),
+  scrubberStatusPill: document.getElementById('scrubberStatusPill'),
   scrubberCounter: document.getElementById('scrubberCounter'),
+  stepStartBtn: document.getElementById('stepStartBtn'),
+  stepPrevBtn: document.getElementById('stepPrevBtn'),
+  stepNextBtn: document.getElementById('stepNextBtn'),
+  stepFullBtn: document.getElementById('stepFullBtn'),
   playAnimBtn: document.getElementById('playAnimBtn'),
+  speedBtn: document.getElementById('speedBtn'),
   toastMsg: document.getElementById('toastMsg')
 };
 
