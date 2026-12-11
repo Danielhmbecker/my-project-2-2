@@ -17,9 +17,12 @@ function cleanLine(raw) {
  * Determine semantic part role from part title for default orientation & assembly.
  */
 function inferPartRole(name) {
-  const s = name.toLowerCase();
+  const s = name
+    .toLowerCase()
+    .replace(/\b(top[- ]?down|bottom[- ]?up)\b/g, '')
+    .trim();
   if (/\b(base|liner|cup|capacillo|pot|trunk)\b/.test(s)) return 'base';
-  if (/\b(head|cabeza|frosting|cap|dome|top)\b/.test(s)) return 'head';
+  if (/\b(head|cabeza|frosting|cap|dome)\b/.test(s)) return 'head';
   if (/\b(body|torso)\b/.test(s)) return 'body';
   if (/\b(ear|oreja|ears|orejas)\b/.test(s)) return 'ear';
   if (/\b(arm|brazo|arms|brazos|hand|wing)\b/.test(s)) return 'arm';

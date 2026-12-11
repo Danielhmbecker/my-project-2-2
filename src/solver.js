@@ -367,16 +367,18 @@ export function assemblePattern(parsed) {
         explodedOffset = [sideSign * 22, 34, 0];
       } else if (part.role === 'arm') {
         partDir = 'down'; // open cuff at local y=0 anchored to body, closed tip at +height!
-        if (!headEntry && baseEntry) {
+        const singleMain = (!headEntry && baseEntry) ? baseEntry : (!baseEntry && headEntry) ? headEntry : null;
+        if (singleMain) {
           // Single-body chubby plush (like Buzz egg): stubby forward-angled chest arms
-          const chestY = baseTopY * 0.34;
-          const chestRing = baseEntry.profile.rings.reduce((best, cur) => {
-            const cy = baseEntry.direction === 'down' ? baseTopY - cur.y : cur.y;
-            const by = baseEntry.direction === 'down' ? baseTopY - best.y : best.y;
+          const mainH = singleMain.profile.height;
+          const chestY = mainH * 0.34;
+          const chestRing = singleMain.profile.rings.reduce((best, cur) => {
+            const cy = singleMain.direction === 'down' ? mainH - cur.y : cur.y;
+            const by = singleMain.direction === 'down' ? mainH - best.y : best.y;
             return Math.abs(cy - chestY) < Math.abs(by - chestY) ? cur : best;
-          }, baseEntry.profile.rings[0]);
+          }, singleMain.profile.rings[0]);
           const rChest = chestRing.r;
-          const armAngle = 0.62;
+          const armAngle = 0.56;
           position = [sideSign * Math.sin(armAngle) * (rChest - 1.2), chestY, Math.cos(armAngle) * (rChest - 1.2)];
           rotation = [Math.PI / 2 - 0.12, sideSign * 0.45, 0];
           explodedOffset = [sideSign * 24, 0, 18];

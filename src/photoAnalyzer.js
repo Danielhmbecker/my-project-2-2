@@ -289,9 +289,9 @@ export function analyzeCrochetPhoto(imageData, options = {}) {
   counts[0] = 6;
   if (counts.length >= 2) counts[1] = 12;
   if (counts.length >= 3 && counts[2] > 18) counts[2] = 18;
-  // Close bottom smoothly if bottom round tapered below half max width
+  // Close bottom smoothly if lower profile tapers inward
   const maxSt = Math.max(...counts);
-  if (rawRounds[rawRounds.length - 1].sliceWidthPx < maxWidthPx * 0.65) {
+  if (rawRounds[rawRounds.length - 1].sliceWidthPx < maxWidthPx * 0.78) {
     counts[counts.length - 1] = 6;
     if (counts.length >= 3) counts[counts.length - 2] = Math.min(counts[counts.length - 2], 12);
   }
