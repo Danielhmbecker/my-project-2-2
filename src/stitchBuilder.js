@@ -137,12 +137,12 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
     });
   }
 
-  // If closed end on final round, add slight closed cap if visibleCount === rings.length and final count <= 9
+  // If closed end on final round, close cleanly at the solved pole height
   if (visibleCount === rings.length && profile.isClosedEnd) {
     const last = meridian[meridian.length - 1];
     meridian.push({
       r: 0.01,
-      y: last.y + (direction === 'down' ? -1.2 : 1.2),
+      y: direction === 'down' ? 0 : profile.height,
       color: last.color.clone()
     });
   }

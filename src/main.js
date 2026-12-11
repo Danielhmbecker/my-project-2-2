@@ -38,6 +38,7 @@ const state = {
   patternText: INITIAL_PATTERN,
   hookMmOverride: null,
   eyeMmOverride: null,
+  stuffing: 0.85,
   parsed: null,
   assembled: null,
   viewMode: 'stitches', // 'stitches' | 'smooth' | 'topology'
@@ -78,6 +79,8 @@ const dom = {
   toggleEyes: document.getElementById('toggleEyes'),
   toggleCatFace: document.getElementById('toggleCatFace'),
   toggleSprinkles: document.getElementById('toggleSprinkles'),
+  stuffingSlider: document.getElementById('stuffingSlider'),
+  stuffingReadout: document.getElementById('stuffingReadout'),
   viewportWrap: document.getElementById('viewportWrap'),
   renderCanvas: document.getElementById('renderCanvas'),
   viewModeGroup: document.getElementById('viewModeGroup'),
@@ -399,7 +402,7 @@ function updatePatternPipeline(resetTimeline = true) {
 
   dom.eyeLabelMm.textContent = parsed.eyeMm;
 
-  const assembled = assemblePattern(parsed);
+  const assembled = assemblePattern(parsed, state.stuffing);
   state.parsed = parsed;
   state.assembled = assembled;
 
@@ -561,6 +564,12 @@ dom.toggleCatFace.addEventListener('change', (e) => {
 dom.toggleSprinkles.addEventListener('change', (e) => {
   state.showSprinkles = e.target.checked;
   rebuild3DModel();
+});
+dom.stuffingSlider.addEventListener('input', (e) => {
+  const val = parseInt(e.target.value, 10);
+  state.stuffing = val / 100;
+  dom.stuffingReadout.textContent = `${val}%`;
+  updatePatternPipeline(false);
 });
 
 dom.resetColorsBtn.addEventListener('click', () => {
