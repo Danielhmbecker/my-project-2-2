@@ -88,6 +88,18 @@
       "created_at": "2026-12-11T15:06:18.342Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "fa72c996-bd05-405c-baef-f11c8d356e61",
+      "role": "user",
+      "content": "Build into one item tho like Adagatina Amigurumi (2.5mm hook, 8mm eyes, 11 cm):\n\nHead (x1, Tender Pink):\n\n•\tR1: MR, 6 sc (6)\n•\tR2: 6 inc (12)\n•\tR3: (1 sc, inc) x6 (18)\n•\tR4: (2 sc, inc) x6 (24)\n•\tR5: (3 sc, inc) x6 (30)\n•\tR6: (4 sc, inc) x6 (36)\n•\tR7–R12: 36 sc (36)\n•\tR13: (4 sc, dec) x6 (30)\n•\tR14: (3 sc, dec) x6 (24)\n•\tR15: (2 sc, dec) x6 (18)\n\nLegs (x2, Tender Pink):\n\n•\tR1: MR, 9 sc (9)\n•\tR2–R4: 9 sc (9)\n\nBody (x1, Tender Pink transitioning to Leaf Green):\n\n•\tR5 (Union Round): 1 ch, 9 sc (leg 1) + 2 inc (front loops of ch), 9 sc (leg 2) + 2 inc (back loops of ch) (22)\n•\tR6–R7: 22 sc (22)\n•\tR8–R9: BLO, 22 sc [Leaf Green] (22)\n•\tR10: (9 sc, dec) x2 (20)\n•\tR11: 20 sc (20)\n•\tR12: (8 sc, dec) x2 (18)\n•\tR13: 18 sc (18)\n\nSkirt (x1, Medium Yellow):\n\n•\tR1: FLO (from R8 of body), (1 sc, inc) around (33)\n•\tR2–R3: 33 sc (33)\n\nDress Details (x1, Leaf Green):\n\n•\tR1: Work in remaining front loops from R9 of body: (ch 3, skip 1, sl st in next) repeat around.\n\nArms (x2, Tender Pink):\n\n•\tR1: MR, 7 sc (7)\n•\tR2–R7: 7 sc (7)\n\nEars (x2, Tender Pink):\n\n•\tR1: MR, 4 sc (4)\n•\tR2: (1 sc, inc) x2 (6)\n•\tR3: (1 sc, inc) x3 (9)\n•\tR4: (2 sc, inc) x3 (12)\n\nAntennae/Tail Cords (x3, Leaf Green or Tender Pink):\n\n•\tR1: ch 6 (for antennae) or ch 12 (for tail), work back with sl st, repeat in 4 rows, join into cord shape.\n\nWings (x2, White):\n\n•\tR1: MR, 5 sc (5)\n•\tR2: 5 inc (10)\n•\tR3–R4: 10 sc (10)\n•\t[Repeat for second piece to join]\n•\tUnion Round: 20 sc (20)\n•\tR6: (3 sc, dec) x4 (16)\n•\tR7: (2 sc, dec) x4 (12)\n•\tR8: (1 sc, dec) x4, finish with flat closure.\n\nCapullo Tail Tip (x1, Mexican Pink):\n\n•\tR1: MR, 5 sc (5)\n•\tR2: 5 inc (10)\n•\tR3–R4: 10 sc (10)\n•\tR5: 5 dec (5)\n\nAssembly & Details:\n\n•\tSafety eyes: Placed between R9 and R10 of the head, with 6 stitches of separation.\n•\tNose: Embroidered with Mexican Pink thread one row below eyes.\n•\tEyes: Detail added with white thread to mark the conjunctiva and long eyelashes.\n•\tEars: Sewn to the top of the head at row 3 from the magic ring, positioned parallel to the eyes.\n•\tFlowers: Three sewn to the top of the head (one white, two yellow) and one yellow flower sewn to the chest.\n•\tWings: Sewn to the back of the body.\n•\tTail: Sewn to the back bottom of the body with the capullo tip attached. Doesn’t out the item together",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T16:18:50.327Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
