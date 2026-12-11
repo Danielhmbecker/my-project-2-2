@@ -86,15 +86,22 @@ Limbs (x4) & Tail (x1):
 
 •\tMR, 8sc. Work 7 rounds for limbs, 8 rounds for tail with color changes (24:16–30:55).`;
 
-const STORAGE_KEY = 'crochet3d_pattern_tabs_v1';
+const STORAGE_KEY = 'crochet3d_studio_v2';
+const LEGACY_STORAGE_KEY = 'crochet3d_pattern_tabs_v1';
+
+const DEFAULT_FOLDERS = [
+  { id: 'gabbys-dollhouse', name: "Gabby's Dollhouse" }
+];
 
 const BUILTIN_TABS = [
-  { id: 'pastelillo', name: 'Pastelillo', patternText: PASTELILLO_PATTERN },
-  { id: 'dj-music', name: 'DJ Music', patternText: DJ_MUSIC_PATTERN }
+  { id: 'pastelillo', name: 'Pastelillo', folderId: 'gabbys-dollhouse', patternText: PASTELILLO_PATTERN },
+  { id: 'dj-music', name: 'DJ Music', folderId: 'gabbys-dollhouse', patternText: DJ_MUSIC_PATTERN }
 ];
 
 // Application State
 const state = {
+  folders: [],
+  activeFolderId: 'gabbys-dollhouse',
   tabs: [],
   activeTabId: 'dj-music',
   closedBuiltinIds: [],
@@ -128,6 +135,11 @@ const dom = {
   sidebar: document.getElementById('sidebar'),
   toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
   openSidebarBtn: document.getElementById('openSidebarBtn'),
+  foldersBar: document.getElementById('foldersBar'),
+  folderCreator: document.getElementById('folderCreator'),
+  newFolderInput: document.getElementById('newFolderInput'),
+  cancelFolderBtn: document.getElementById('cancelFolderBtn'),
+  patternFolderSelect: document.getElementById('patternFolderSelect'),
   patternTabsBar: document.getElementById('patternTabsBar'),
   hookMmInput: document.getElementById('hookMmInput'),
   eyeMmInput: document.getElementById('eyeMmInput'),
@@ -467,10 +479,11 @@ function renderPartsList() {
   }
 }
 
-function createTabRecord({ id, name, patternText, autoNamed = false }) {
+function createTabRecord({ id, name, folderId = 'gabbys-dollhouse', patternText = '', autoNamed = false }) {
   return {
     id,
     name,
+    folderId,
     autoNamed,
     patternText,
     hookMmOverride: null,
@@ -482,6 +495,13 @@ function createTabRecord({ id, name, patternText, autoNamed = false }) {
     showCatFace: null,
     showSprinkles: null
   };
+}
+
+function ensureFolderExists(folderId, fallbackName = 'General') {
+  if (!folderId || folderId === 'all') return;
+  if (!state.folders.some((f) => f.id === folderId)) {
+    state.folders.push({ id: folderId, name: fallbackName });
+  }
 }
 
 function deriveShortTabName(parsed, fallbackName) {
@@ -505,6 +525,8 @@ function getActiveTab() {
 function saveTabsToStorage() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      folders: state.folders,
+      activeFolderId: state.activeFolderId,
       activeTabId: state.activeTabId,
       closedBuiltinIds: state.closedBuiltinIds,
       tabs: state.tabs
@@ -537,11 +559,96 @@ function switchSidebarTab(tabKey) {
   });
 }
 
+function renderFolderSelect() {
+  if (!dom.patternFolderSelect) return;
+  const activeTab = getActiveTab();
+  const folderOptions = [...state.folders];
+  if (!folderOptions.some((f) => f.id === 'general')) {
+    folderOptions.push({ id: 'general', name: 'General' });
+  }
+  dom.patternFolderSelect.innerHTML = '';
+  for (const folder of folderOptions) {
+    const opt = document.createElement('option');
+    opt.value = folder.id;
+    opt.textContent = folder.name;
+    dom.patternFolderSelect.appendChild(opt);
+  }
+  if (activeTab) {
+    dom.patternFolderSelect.value = activeTab.folderId || 'general';
+  }
+}
+
+function renderFoldersBar() {
+  if (!dom.foldersBar) return;
+  dom.foldersBar.innerHTML = '';
+
+  const buildFolderPill = (id, labelText, count, removable = false) => {
+    const isActive = state.activeFolderId === id;
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'folder-pill' + (isActive ? ' active' : '');
+    pill.setAttribute('role', 'tab');
+    pill.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    pill.title = labelText;
+
+    const text = document.createElement('span');
+    text.className = 'pattern-tab-label';
+    text.textContent = id === 'all' ? labelText : `📁 ${labelText}`;
+    pill.appendChild(text);
+
+    const badge = document.createElement('span');
+    badge.className = 'folder-pill-count';
+    badge.textContent = String(count);
+    pill.appendChild(badge);
+
+    if (removable) {
+      const del = document.createElement('span');
+      del.className = 'pattern-tab-close';
+      del.textContent = '×';
+      del.title = `Delete folder ${labelText}`;
+      del.setAttribute('role', 'button');
+      del.setAttribute('aria-label', `Delete folder ${labelText}`);
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteFolder(id);
+      });
+      pill.appendChild(del);
+    }
+
+    pill.addEventListener('click', () => selectFolder(id));
+    return pill;
+  };
+
+  dom.foldersBar.appendChild(buildFolderPill('all', 'All', state.tabs.length, false));
+  for (const folder of state.folders) {
+    const count = state.tabs.filter((t) => t.folderId === folder.id).length;
+    dom.foldersBar.appendChild(buildFolderPill(folder.id, folder.name, count, state.folders.length > 1));
+  }
+
+  const addFolderBtn = document.createElement('button');
+  addFolderBtn.type = 'button';
+  addFolderBtn.className = 'folder-add-btn';
+  addFolderBtn.textContent = '+ Folder';
+  addFolderBtn.title = 'Create a new pattern folder';
+  addFolderBtn.addEventListener('click', () => {
+    dom.folderCreator.classList.remove('hidden');
+    dom.newFolderInput.value = '';
+    dom.newFolderInput.focus();
+  });
+  dom.foldersBar.appendChild(addFolderBtn);
+
+  renderFolderSelect();
+}
+
 function renderPatternTabs() {
   if (!dom.patternTabsBar) return;
   dom.patternTabsBar.innerHTML = '';
 
-  for (const tab of state.tabs) {
+  const visibleTabs = state.activeFolderId === 'all'
+    ? state.tabs
+    : state.tabs.filter((t) => t.folderId === state.activeFolderId);
+
+  for (const tab of visibleTabs) {
     const isActive = tab.id === state.activeTabId;
     const pill = document.createElement('button');
     pill.type = 'button';
@@ -581,14 +688,72 @@ function renderPatternTabs() {
   addBtn.type = 'button';
   addBtn.className = 'pattern-tab-add';
   addBtn.textContent = '+ New';
-  addBtn.title = 'Add a new pattern tab';
+  addBtn.title = 'Add a new pattern tab in this folder';
   addBtn.addEventListener('click', addNewPatternTab);
   dom.patternTabsBar.appendChild(addBtn);
+}
+
+function selectFolder(folderId) {
+  syncActiveTabState();
+  state.activeFolderId = folderId;
+  if (folderId !== 'all') {
+    const current = getActiveTab();
+    if (!current || current.folderId !== folderId) {
+      const firstInFolder = state.tabs.find((t) => t.folderId === folderId);
+      if (firstInFolder) {
+        applyTabToState(firstInFolder, true);
+        return;
+      }
+    }
+  }
+  renderFoldersBar();
+  renderPatternTabs();
+  saveTabsToStorage();
+}
+
+function createFolder(rawName) {
+  const name = rawName.trim();
+  if (!name) return;
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'folder';
+  let id = slug;
+  let n = 2;
+  while (id === 'all' || state.folders.some((f) => f.id === id)) {
+    id = `${slug}_${n++}`;
+  }
+  state.folders.push({ id, name });
+  state.activeFolderId = id;
+  dom.folderCreator.classList.add('hidden');
+  renderFoldersBar();
+  renderPatternTabs();
+  saveTabsToStorage();
+  showToast(`Created folder "${name}"`);
+}
+
+function deleteFolder(folderId) {
+  if (state.folders.length <= 1) return;
+  const idx = state.folders.findIndex((f) => f.id === folderId);
+  if (idx < 0) return;
+  const fallbackFolder = state.folders.find((f) => f.id !== folderId);
+  for (const tab of state.tabs) {
+    if (tab.folderId === folderId) {
+      tab.folderId = fallbackFolder.id;
+    }
+  }
+  state.folders.splice(idx, 1);
+  if (state.activeFolderId === folderId) {
+    state.activeFolderId = 'all';
+  }
+  renderFoldersBar();
+  renderPatternTabs();
+  saveTabsToStorage();
 }
 
 function applyTabToState(tab, reframeCamera = true) {
   stopAnimation();
   state.activeTabId = tab.id;
+  if (state.activeFolderId !== 'all' && tab.folderId) {
+    state.activeFolderId = tab.folderId;
+  }
   state.patternText = tab.patternText || '';
   state.hookMmOverride = tab.hookMmOverride ?? null;
   state.eyeMmOverride = tab.eyeMmOverride ?? null;
@@ -610,6 +775,7 @@ function applyTabToState(tab, reframeCamera = true) {
   dom.toggleEyes.checked = state.showEyes;
 
   updatePatternPipeline(true);
+  renderFoldersBar();
   renderPatternTabs();
   saveTabsToStorage();
   if (reframeCamera) setCameraView('threeQuarter');
@@ -627,9 +793,15 @@ function addNewPatternTab() {
   while (state.tabs.some((t) => t.name === `Pattern ${nextNum}`)) {
     nextNum++;
   }
+  const targetFolderId = state.activeFolderId === 'all'
+    ? (state.folders[0]?.id || 'general')
+    : state.activeFolderId;
+  ensureFolderExists(targetFolderId, 'General');
+
   const newTab = createTabRecord({
     id: `pattern_${Date.now()}`,
     name: `Pattern ${nextNum}`,
+    folderId: targetFolderId,
     patternText: '',
     autoNamed: true
   });
@@ -650,9 +822,16 @@ function closePatternTab(tabId) {
   state.tabs.splice(idx, 1);
 
   if (state.activeTabId === tabId) {
-    const nextTab = state.tabs[Math.min(idx, state.tabs.length - 1)];
+    const sameFolderTab = state.activeFolderId === 'all'
+      ? null
+      : state.tabs.find((t) => t.folderId === state.activeFolderId);
+    const nextTab = sameFolderTab || state.tabs[Math.min(idx, state.tabs.length - 1)];
+    if (!sameFolderTab && state.activeFolderId !== 'all') {
+      state.activeFolderId = nextTab.folderId || 'all';
+    }
     applyTabToState(nextTab, true);
   } else {
+    renderFoldersBar();
     renderPatternTabs();
     saveTabsToStorage();
   }
@@ -733,30 +912,42 @@ function updatePatternPipeline(resetTimeline = true) {
 function initPatternTabs() {
   let loaded = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (raw) loaded = JSON.parse(raw);
   } catch {
     loaded = null;
   }
 
   if (loaded && Array.isArray(loaded.tabs) && loaded.tabs.length > 0) {
-    state.tabs = loaded.tabs.map((t) => createTabRecord(t));
-    for (let i = 0; i < loaded.tabs.length; i++) {
-      Object.assign(state.tabs[i], loaded.tabs[i]);
-    }
+    state.folders = Array.isArray(loaded.folders) && loaded.folders.length > 0
+      ? loaded.folders.map((f) => ({ ...f }))
+      : DEFAULT_FOLDERS.map((f) => ({ ...f }));
+    state.tabs = loaded.tabs.map((t, idx) => {
+      const rec = createTabRecord(t);
+      Object.assign(rec, t);
+      if (!rec.folderId) {
+        rec.folderId = BUILTIN_TABS.some((b) => b.id === rec.id) ? 'gabbys-dollhouse' : 'general';
+      }
+      ensureFolderExists(rec.folderId, rec.folderId === 'gabbys-dollhouse' ? "Gabby's Dollhouse" : 'General');
+      return rec;
+    });
     state.closedBuiltinIds = Array.isArray(loaded.closedBuiltinIds) ? loaded.closedBuiltinIds : [];
     state.activeTabId = loaded.activeTabId || state.tabs[0].id;
+    state.activeFolderId = loaded.activeFolderId || 'gabbys-dollhouse';
 
-    // Ensure newly added built-in tabs (like DJ Music) appear if not explicitly closed
     for (const builtin of BUILTIN_TABS) {
       if (!state.tabs.some((t) => t.id === builtin.id) && !state.closedBuiltinIds.includes(builtin.id)) {
+        ensureFolderExists(builtin.folderId, "Gabby's Dollhouse");
         state.tabs.push(createTabRecord(builtin));
         state.activeTabId = builtin.id;
+        state.activeFolderId = builtin.folderId;
       }
     }
   } else {
+    state.folders = DEFAULT_FOLDERS.map((f) => ({ ...f }));
     state.tabs = BUILTIN_TABS.map((b) => createTabRecord(b));
     state.closedBuiltinIds = [];
+    state.activeFolderId = 'gabbys-dollhouse';
     state.activeTabId = 'dj-music';
   }
 
@@ -814,6 +1005,29 @@ function toggleAnimation() {
 }
 
 // Wire Events
+dom.folderCreator.addEventListener('submit', (e) => {
+  e.preventDefault();
+  createFolder(dom.newFolderInput.value);
+});
+dom.cancelFolderBtn.addEventListener('click', () => {
+  dom.folderCreator.classList.add('hidden');
+});
+dom.patternFolderSelect.addEventListener('change', (e) => {
+  const tab = getActiveTab();
+  if (!tab) return;
+  const targetId = e.target.value;
+  ensureFolderExists(targetId, targetId === 'general' ? 'General' : targetId);
+  tab.folderId = targetId;
+  if (state.activeFolderId !== 'all') {
+    state.activeFolderId = targetId;
+  }
+  renderFoldersBar();
+  renderPatternTabs();
+  saveTabsToStorage();
+  const folderName = state.folders.find((f) => f.id === targetId)?.name || targetId;
+  showToast(`Moved "${tab.name}" to ${folderName}`);
+});
+
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => switchSidebarTab(btn.dataset.tab));
 });
