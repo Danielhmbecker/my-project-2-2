@@ -81,7 +81,8 @@ export class YarnMaterialLibrary {
       roughness: 0.94,
       metalness: 0.0,
       bumpMap: this.bumpMap,
-      bumpScale: 0.25
+      bumpScale: 0.25,
+      side: THREE.DoubleSide
     });
 
     this.smoothMeshMaterial = new THREE.MeshPhysicalMaterial({

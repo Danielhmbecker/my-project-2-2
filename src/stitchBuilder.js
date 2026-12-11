@@ -443,8 +443,8 @@ function buildFaceAndSprinkles(assembled, materials, options) {
 
   // 2. Kawaii Cat Nose, :3 Mouth & Blush Cheeks
   if (options.showCatFace) {
-    // Pink embroidered nose
-    const noseMat = materials.getYarnMaterial('#ee789c');
+    // Embroidered nose (pastel aqua for DJ Music, pink for Pastelillo/default)
+    const noseMat = materials.getYarnMaterial(face.noseColor || '#ee789c');
     const noseGeo = new THREE.SphereGeometry(1.75, 16, 12);
     const nose = new THREE.Mesh(noseGeo, noseMat);
     nose.position.set(face.nosePos[0], face.nosePos[1], face.nosePos[2]);

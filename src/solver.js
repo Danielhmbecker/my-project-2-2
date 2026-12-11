@@ -277,6 +277,7 @@ export function assemblePattern(parsed, stuffing = 0.85) {
 
   const baseEntry = solvedParts.find((e) => e.part.role === 'base' || e.part.role === 'body');
   const headEntry = solvedParts.find((e) => e.part.role === 'head') || (!baseEntry ? solvedParts[0] : null);
+  const hoodEntry = solvedParts.find((e) => e.part.role === 'hood');
 
   // Determine vertical anchor coordinates
   const baseTopY = baseEntry ? baseEntry.profile.height : 0;
@@ -310,6 +311,31 @@ export function assemblePattern(parsed, stuffing = 0.85) {
       ? headMinY + (headEntry.profile.height - (rings[searchStart] ? rings[searchStart].y : rings[2].y))
       : headMinY + (rings[Math.floor(rings.length * 0.78)]?.y || headEntry.profile.height * 0.8);
   }
+
+  // Ensure a Hood wraps cleanly outside a stuffed Head without inner head clipping out the back
+  if (hoodEntry && headEntry) {
+    const headR = headEntry.profile.maxRadius;
+    const minHoodClearR = headR + headEntry.profile.dims.yarnRadius * 1.9;
+    const hoodMaxR = hoodEntry.profile.maxRadius;
+    if (hoodMaxR < minHoodClearR && hoodMaxR > 0) {
+      const boost = minHoodClearR / hoodMaxR;
+      for (const ring of hoodEntry.profile.rings) {
+        ring.r *= boost;
+      }
+      hoodEntry.profile.maxRadius = minHoodClearR;
+    }
+  }
+
+  const headCenterY = headEntry ? headMinY + headEntry.profile.height * 0.5 : baseTopY + 25;
+  const hoodTiltX = Math.PI * 0.46; // tilts canonical +Y (open face rim) toward +Z (front)
+  const hoodPivotY = hoodEntry ? hoodEntry.profile.height * 0.50 : 0;
+  const hoodWorldPos = hoodEntry
+    ? [
+        0,
+        headCenterY + 1.2 - hoodPivotY * Math.cos(hoodTiltX),
+        -2.2 - hoodPivotY * Math.sin(hoodTiltX)
+      ]
+    : [0, 0, 0];
 
   const instances = [];
 
@@ -347,7 +373,22 @@ export function assemblePattern(parsed, stuffing = 0.85) {
       continue;
     }
 
-    // Symmetrical paired parts (Ears, Arms, Legs) or single generic parts.
+    if (entry === hoodEntry) {
+      instances.push({
+        instanceId: `${part.id}_0`,
+        displayName: part.name,
+        part,
+        profile,
+        direction: 'up', // R1 closed cap at back (-Z), last round open rim facing front (+Z)
+        side: 'center',
+        position: hoodWorldPos,
+        rotation: [hoodTiltX, 0, 0],
+        explodedOffset: [0, 26, -34]
+      });
+      continue;
+    }
+
+    // Symmetrical paired parts (Ears, Arms, Legs, Limbs) or single parts (Tail, generic).
     // Note: in `direction: 'down'`, local y=0 is the OPEN end (last round) and local y=height is R1 (tip)!
     // That makes attaching limbs/ears by their open seam effortless.
     for (let i = 0; i < count; i++) {
@@ -361,32 +402,63 @@ export function assemblePattern(parsed, stuffing = 0.85) {
       let explodedOffset = [sideSign * 26, 0, 0];
 
       if (part.role === 'ear') {
-        partDir = 'down'; // open base (R3) at local y=0, tip (R1) at local y=+height pointing up!
-        const refRing = headEntry?.profile.rings[7] || headWidestRing;
-        const attachR = (refRing ? refRing.r : 20) * 0.84;
-        const attachY = headEntry
-          ? (headEntry.direction === 'down'
-            ? headMinY + (headEntry.profile.height - (headEntry.profile.rings[7]?.y || headEntry.profile.height * 0.48))
-            : headMaxY - 8)
-          : baseTopY + 35;
+        partDir = 'down'; // open base (last round) at local y=0, tip (R1) at local y=+height pointing up!
+        if (hoodEntry) {
+          const hoodR = hoodEntry.profile.maxRadius;
+          position = [sideSign * (hoodR * 0.72), headMaxY - hoodR * 0.16, -0.5];
+          rotation = [0.06, 0, -sideSign * 0.45];
+          explodedOffset = [sideSign * 24, 42, -22];
+        } else {
+          const refRing = headEntry?.profile.rings[7] || headWidestRing;
+          const attachR = (refRing ? refRing.r : 20) * 0.84;
+          const attachY = headEntry
+            ? (headEntry.direction === 'down'
+              ? headMinY + (headEntry.profile.height - (headEntry.profile.rings[7]?.y || headEntry.profile.height * 0.48))
+              : headMaxY - 8)
+            : baseTopY + 35;
 
-        position = [sideSign * attachR, attachY + 0.5, 1.2];
-        rotation = [0.08, 0, -sideSign * 0.44];
-        explodedOffset = [sideSign * 22, 34, 0];
+          position = [sideSign * attachR, attachY + 0.5, 1.2];
+          rotation = [0.08, 0, -sideSign * 0.44];
+          explodedOffset = [sideSign * 22, 34, 0];
+        }
       } else if (part.role === 'arm') {
-        partDir = 'down'; // open cuff (R5) at local y=0 anchored to shoulder, closed tip (R1) at +height extending outward!
+        partDir = 'down'; // open cuff at local y=0 anchored to shoulder, closed tip (R1) at +height extending outward!
         const seamY = baseEntry ? baseTopY - 1.5 : headMinY + 4;
         const anchorR = (baseEntry ? baseTopR : 18) - 2.2;
         position = [sideSign * anchorR, seamY, 4.0];
-        rotation = [0.22, 0, -sideSign * 2.05];
+        rotation = eulerFromUpToDir(sideSign * 0.88, -0.44, 0.18);
         explodedOffset = [sideSign * 30, 6, 4];
       } else if (part.role === 'leg') {
-        partDir = 'down'; // open base (R4) at local y=0 anchored to cupcake base, closed toe (R1) at +height pointing forward!
+        partDir = 'down'; // open base at local y=0 anchored to base, closed toe (R1) pointing forward!
         const rBase = baseEntry ? (baseEntry.profile.rings[Math.min(5, baseEntry.profile.rings.length - 1)]?.r || 20) : 18;
         const legRadius = profile.maxRadius;
         position = [sideSign * (rBase * 0.56), legRadius + 0.6, rBase * 0.72];
-        rotation = [Math.PI / 2 - 0.05, sideSign * 0.35, 0];
+        rotation = eulerFromUpToDir(sideSign * 0.34, 0.04, 0.94);
         explodedOffset = [sideSign * 22, -10, 26];
+      } else if (part.role === 'limb') {
+        partDir = 'down'; // open seam at local y=0 anchored to lower body, striped tentacle extending radially out!
+        const rBase = baseEntry ? (baseEntry.profile.rings[Math.min(5, baseEntry.profile.rings.length - 1)]?.r || 20) : 18;
+        const limbRadius = profile.maxRadius;
+        const angles = count === 4
+          ? [-1.08, -0.37, 0.37, 1.08]
+          : count === 2
+            ? [-0.62, 0.62]
+            : Array.from({ length: count }, (_, idx) => -1.1 + (2.2 * idx) / Math.max(1, count - 1));
+        const theta = angles[i] ?? 0;
+        const anchorR = rBase * 0.84;
+        const sx = Math.sin(theta);
+        const cz = Math.cos(theta);
+        position = [sx * anchorR, limbRadius + 1.4, cz * anchorR];
+        // Tilt gently downward toward table so tips rest naturally near y = limbRadius
+        rotation = eulerFromUpToDir(sx, -0.05, cz);
+        explodedOffset = [sx * 26, -6, cz * 26];
+      } else if (part.role === 'tail') {
+        partDir = 'down'; // open seam at local y=0 anchored at lower back (-Z), striped tail curving up!
+        const rBase = baseEntry ? (baseEntry.profile.rings[Math.min(5, baseEntry.profile.rings.length - 1)]?.r || 20) : 18;
+        const tailRadius = profile.maxRadius;
+        position = [0, tailRadius + 4.0, -(rBase * 0.82)];
+        rotation = eulerFromUpToDir(0, 0.52, -0.85);
+        explodedOffset = [0, 12, -32];
       } else {
         const spreadIdx = instances.length;
         position = [sideSign * (28 + spreadIdx * 8), 0, 0];
@@ -450,6 +522,7 @@ export function assemblePattern(parsed, stuffing = 0.85) {
 
     face = {
       eyeMm,
+      noseColor: parsed.noseColor || '#ee789c',
       eyeL,
       eyeR,
       eyeAngle,
@@ -469,13 +542,28 @@ export function assemblePattern(parsed, stuffing = 0.85) {
     };
   }
 
-  // Compute overall physical model dimensions (in mm)
+  // Compute overall physical model dimensions (in mm) across rotated part axes
   let maxTopY = 0;
   let maxHalfW = 0;
   for (const inst of instances) {
-    const h = inst.position[1] + (inst.part.role === 'ear' ? inst.profile.height * 0.95 : inst.part.role === 'head' ? inst.profile.height : inst.profile.height * 0.5);
-    if (h > maxTopY) maxTopY = h;
-    const spanX = Math.abs(inst.position[0]) + (inst.part.role === 'arm' ? inst.profile.height : inst.profile.maxRadius);
+    const [rx, ry, rz] = inst.rotation;
+    // Rotate local +Y axis (0,1,0) by XYZ Euler
+    const sy = Math.sin(ry);
+    const cy = Math.cos(ry);
+    const sx = Math.sin(rx);
+    const cx = Math.cos(rx);
+    const sz = Math.sin(rz);
+    const cz = Math.cos(rz);
+    const axisX = -cy * sz;
+    const axisY = cx * cz - sx * sy * sz;
+    const axisZ = sx * cz + cx * sy * sz;
+
+    const h = inst.profile.height;
+    const rMax = inst.profile.maxRadius;
+    const topY = Math.max(inst.position[1], inst.position[1] + axisY * h) + rMax * Math.hypot(axisX, axisZ);
+    if (topY > maxTopY) maxTopY = topY;
+
+    const spanX = Math.max(Math.abs(inst.position[0]), Math.abs(inst.position[0] + axisX * h)) + rMax;
     if (spanX > maxHalfW) maxHalfW = spanX;
   }
 
@@ -493,4 +581,43 @@ export function assemblePattern(parsed, stuffing = 0.85) {
 
 function dimsRadiusHint(hookMm) {
   return Math.max(0.65, hookMm * 0.31);
+}
+
+/**
+ * Convert a target direction for local +Y into Three.js 'XYZ' Euler angles [rx, ry, rz].
+ */
+function eulerFromUpToDir(dx, dy, dz) {
+  const len = Math.hypot(dx, dy, dz) || 1;
+  const vx = dx / len;
+  const vy = dy / len;
+  const vz = dz / len;
+
+  let qx, qy, qz, qw;
+  if (vy < -0.9999) {
+    qx = 1; qy = 0; qz = 0; qw = 0;
+  } else {
+    qw = 1 + vy;
+    qx = vz;
+    qy = 0;
+    qz = -vx;
+    const qLen = Math.hypot(qx, qy, qz, qw) || 1;
+    qx /= qLen; qy /= qLen; qz /= qLen; qw /= qLen;
+  }
+
+  const m13 = 2 * (qx * qz + qy * qw);
+  const m23 = 2 * (qy * qz - qx * qw);
+  const m33 = 1 - 2 * (qx * qx + qy * qy);
+  const m12 = 2 * (qx * qy - qz * qw);
+  const m11 = 1 - 2 * (qy * qy + qz * qz);
+
+  const ry = Math.asin(Math.max(-1, Math.min(1, m13)));
+  let rx, rz;
+  if (Math.abs(m13) < 0.99999) {
+    rx = Math.atan2(-m23, m33);
+    rz = Math.atan2(-m12, m11);
+  } else {
+    rx = Math.atan2(2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qz * qz));
+    rz = 0;
+  }
+  return [rx, ry, rz];
 }
