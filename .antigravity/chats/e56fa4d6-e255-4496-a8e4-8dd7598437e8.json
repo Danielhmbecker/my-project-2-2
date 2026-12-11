@@ -1,0 +1,21 @@
+{
+  "sessionId": "e56fa4d6-e255-4496-a8e4-8dd7598437e8",
+  "name": "I want a slow build step",
+  "createdAt": "2026-12-11T17:00:21.724Z",
+  "filename": "e56fa4d6-e255-4496-a8e4-8dd7598437e8.json",
+  "geminiStarted": false,
+  "messages": [
+    {
+      "id": "d7bf6397-15e8-4980-9514-607ca619b51b",
+      "role": "user",
+      "content": "I want a slow build step by step we got the fast build through but I want a slow round at a time next kinda button so I can follow along and fix the new plush pattern I did",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T17:00:22.045Z",
+      "sender": "ios",
+      "is_cancelled": false
+    }
+  ]
+}
