@@ -24,6 +24,7 @@ function inferPartRole(name) {
   if (/\b(skirt|falda|tutu|peplum|petticoat)\b/.test(s)) return 'skirt';
   if (/\b(dress\s*details?|ruffle|ruffles|scallop|frill|collar|trim|border|petal|petals|volante|calyx)\b/.test(s)) return 'trim';
   if (/\b(flower|flowers|flor|flores|blossom|daisy|rose)\b/.test(s)) return 'flower';
+  if (/\b(hair|copete|bangs|fringe|mane|crest|tuft)\b/.test(s)) return 'hair';
   if (/\b(hood|capucha|beanie|hat|gorro|helmet)\b/.test(s)) return 'hood';
   if (/\b(base|liner|cup|capacillo|pot)\b/.test(s)) return 'base';
   if (/\b(body|torso|cuerpo|trunk)\b/.test(s)) return 'body';
@@ -165,7 +166,12 @@ function parseSimpleTokenList(expr) {
   const clean = expr
     .replace(/\b(MR|Magic Ring|AM)\b/gi, '')
     .replace(/\b(BLO|FLO|(?:remaining\s+)?Back loops?(?:\s*only)?|(?:remaining\s+)?Front loops?(?:\s*only)?)\b/gi, '')
-    .replace(/\b(sl\s*st|slst)\b/gi, 'slst')
+    .replace(/\bhalf\s+double(?:\s+crochet)?s?\b/gi, 'hdc')
+    .replace(/\bdouble(?:\s+crochet)?s?\b/gi, 'dc')
+    .replace(/\bsingle(?:\s+crochet)?s?\b/gi, 'sc')
+    .replace(/\btreble(?:\s+crochet)?s?\b/gi, 'tr')
+    .replace(/\b(?:slip\s+stitch(?:es)?|sl\s*st|slst)\b/gi, 'slst')
+    .replace(/\bchains?\b/gi, 'ch')
     .replace(/\bhdc\s*inc\b/gi, 'hdc_inc')
     .replace(/\bhdc\s*dec\b/gi, 'hdc_dec')
     .replace(/\bdc\s*inc\b/gi, 'dc_inc')
@@ -173,7 +179,8 @@ function parseSimpleTokenList(expr) {
     .replace(/\b(sc2tog|inv\s*dec)\b/gi, 'dec')
     .replace(/\bhdc2tog\b/gi, 'hdc_dec')
     .replace(/\bdc2tog\b/gi, 'dc_dec')
-    .replace(/\b(sk|skip)\b/gi, 'skip');
+    .replace(/\b(sk|skip)\b/gi, 'skip')
+    .replace(/[()[\]]/g, ' ');
 
   const parts = clean.split(/[,+]+/).map((p) => p.trim()).filter(Boolean);
   for (const part of parts) {
@@ -334,6 +341,42 @@ function detectLineColors(text) {
 }
 
 /**
+ * Distribute smooth stitch-count transitions across a multi-round shaping range (e.g., 24 -> 18 over 6 rounds).
+ */
+function buildShapedRangeCounts(prevCount, targetCount, totalRounds) {
+  const counts = [];
+  if (totalRounds <= 1) return [targetCount];
+  if (totalRounds === 2) {
+    const mid = Math.round((prevCount + targetCount) / 2);
+    return [mid, targetCount];
+  }
+
+  const diff = targetCount - prevCount;
+  const absDiff = Math.abs(diff);
+  const holdStart = totalRounds >= 6 && absDiff <= 8 ? 2 : totalRounds >= 4 ? 1 : 0;
+  const holdEnd = totalRounds >= 5 && absDiff <= 8 ? 1 : 0;
+  const activeSteps = Math.max(1, totalRounds - holdStart - holdEnd);
+
+  for (let i = 0; i < totalRounds; i++) {
+    if (i < holdStart) {
+      counts.push(prevCount);
+    } else if (i >= holdStart + activeSteps) {
+      counts.push(targetCount);
+    } else {
+      const stepIdx = i - holdStart + 1;
+      let val = prevCount + (diff * stepIdx) / activeSteps;
+      // Prefer clean even steps when total delta is even and activeSteps divides evenly
+      val = diff % 2 === 0 && absDiff >= activeSteps * 2
+        ? Math.round(val / 2) * 2
+        : Math.round(val);
+      counts.push(val);
+    }
+  }
+  counts[totalRounds - 1] = targetCount;
+  return counts;
+}
+
+/**
  * Expand a single instruction line into one or more validated round objects.
  */
 function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor, context = {}) {
@@ -364,17 +407,27 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor, conte
     text = (prefixMatch[6] || '').trim();
   }
 
+  // Detect deferred yarn change ("... then switch to Aqua yarn for body")
+  let nextColor = null;
+  let colorScopeText = text;
+  const deferredSwitchMatch = text.match(/\bthen\s+(?:switch|change)\s+to\b(.*)$/i);
+  if (deferredSwitchMatch) {
+    const tailList = extractColorList(deferredSwitchMatch[1]);
+    nextColor = tailList[0] || resolveColor(deferredSwitchMatch[1]) || null;
+    colorScopeText = text.slice(0, deferredSwitchMatch.index).trim();
+  }
+
   // Detect "(6 rounds)" / "(5 rows)" note in text
   const parenRoundsMatch = text.match(/\(\s*(\d+)\s*(?:rounds?|rows?|rnds?)\s*\)/i);
   const explicitParenRounds = parenRoundsMatch ? parseInt(parenRoundsMatch[1], 10) : null;
 
-  const { loopMode, primaryStitch, isMR } = detectModifiers(text);
-  const attachRef = extractAttachRef(text);
-  const lineColors = detectLineColors(text);
+  const { loopMode, primaryStitch, isMR } = detectModifiers(colorScopeText);
+  const attachRef = extractAttachRef(colorScopeText);
+  const lineColors = detectLineColors(colorScopeText);
   const activeColor = lineColors[0] || currentColor || DEFAULT_PART_COLOR;
 
-  // Strip color, "(N rounds)", "(from R8 of body)", and introductory "Work in ...:" annotations before parsing stitch tokens
-  let stitchText = text
+  // Strip deferred color switch, color tags, "(N rounds)", "(from R8 of body)", and introductory "Work in ...:" annotations
+  let stitchText = colorScopeText
     .replace(/\[[^\]]+\]/g, '')
     .replace(/@[a-zA-Z0-9#_-]+/g, '')
     .replace(/\(\s*\d+\s*(?:rounds?|rows?|rnds?)\s*\)/gi, '')
@@ -382,6 +435,50 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor, conte
     .replace(/^work\s+in\s+[^:]+:\s*/i, '')
     .replace(/\((?:[^)]*(?:change\s*colors?|color|yarn|turquoise|lilac|fuchsia|carmine|carmin|cream|aqua|pink|yellow|green|coral|turquesa|lila|fiusha|crudo)[^)]*)\)/gi, '')
     .trim();
+
+  // Detect oval foundation chain start: "MR, ch 6, return working sc along chain: 4 sc, 3 sc in last st, ..."
+  let ovalChainLen = 0;
+  const ovalChainMatch = stitchText.match(/\bch(?:ain)?\s*(\d+)\b[^:]*\b(?:along|around|return|other\s+side)\b[^:]*:\s*(.+)$/i);
+  if (ovalChainMatch) {
+    ovalChainLen = Math.max(2, parseInt(ovalChainMatch[1], 10));
+    stitchText = ovalChainMatch[2].trim();
+  }
+
+  // Detect corset panel round: "Front/Back panels: Work corset top section (middle high stitches: half double, 3 double, half double)"
+  if (/\bcorset\b|\bfront\s*\/\s*back\s+panels?\b/i.test(stitchText)) {
+    const motifMatch = stitchText.match(/\(\s*(?:[^:)]*:\s*)?([^)]+)\)/);
+    const motifSt = motifMatch ? parseSimpleTokenList(motifMatch[1]) : ['hdc', 'dc', 'dc', 'dc', 'hdc'];
+    if (motifSt.length > 0) {
+      const totalTarget = prevCount > 0 ? prevCount : 24;
+      const numPanels = /\bfront\s*\/\s*back\b|\bfront\s+and\s+back\b/i.test(stitchText) ? 2 : 1;
+      const panelSize = Math.max(motifSt.length, Math.floor(totalTarget / numPanels));
+      const padTotal = Math.max(0, panelSize - motifSt.length);
+      const padBefore = Math.floor(padTotal / 2);
+      const padAfter = padTotal - padBefore;
+
+      const stitches = [];
+      for (let p = 0; p < numPanels; p++) {
+        for (let k = 0; k < padBefore; k++) stitches.push('sc');
+        stitches.push(...motifSt);
+        for (let k = 0; k < padAfter; k++) stitches.push('sc');
+      }
+      while (stitches.length < totalTarget) stitches.push('sc');
+
+      rounds.push(buildRoundRecord({
+        roundNum: startRound,
+        stitches,
+        prevCount,
+        isMR: false,
+        loopMode,
+        color: activeColor,
+        nextColor,
+        raw: line,
+        declared: null,
+        isCorset: true
+      }));
+      return rounds;
+    }
+  }
 
   // If no round range prefix was given, allow trailing "(N rounds)" or "work N rounds" to set range
   if (!endRound && !isOpenEnd && explicitParenRounds && explicitParenRounds > 1 && !stitchText.includes('->')) {
