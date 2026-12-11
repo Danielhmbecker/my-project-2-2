@@ -5,7 +5,7 @@
 
 export function getStitchDimensions(hookMm = 3.0) {
   const w = hookMm * 1.4; // e.g., 4.2 mm per sc width on a 3.0 mm hook
-  const hSc = w * 1.00;   // tight amigurumi single crochet height (~4.2 mm)
+  const hSc = w * 1.12;   // stuffed amigurumi single crochet height (~4.7 mm)
   return {
     width: w,
     sc: hSc,
@@ -342,20 +342,20 @@ export function assemblePattern(parsed) {
 
       if (part.role === 'ear') {
         partDir = 'down'; // open base (R3) at local y=0, tip (R1) at local y=+height pointing up!
-        let attachR = 14.5;
+        let attachR = 15.0;
         let attachY = headMaxY - 6.0;
         if (headEntry) {
           const hRings = headEntry.profile.rings;
           if (headEntry.direction === 'up') {
             const crownIdx = Math.max(0, hRings.length - 4);
             const crownRing = hRings[crownIdx];
-            attachR = Math.max(12.0, crownRing.r * 0.82);
-            attachY = headMinY + crownRing.y - 2.0;
+            attachR = Math.max(12.5, crownRing.r * 0.94);
+            attachY = headMinY + crownRing.y - 0.5;
           } else {
             const crownIdx = Math.min(hRings.length - 1, 3);
             const crownRing = hRings[crownIdx];
-            attachR = Math.max(12.0, crownRing.r * 0.84);
-            attachY = headMinY + (headEntry.profile.height - crownRing.y) - 1.5;
+            attachR = Math.max(12.5, crownRing.r * 0.92);
+            attachY = headMinY + (headEntry.profile.height - crownRing.y) - 0.5;
           }
         }
         position = [sideSign * attachR, attachY, 1.5];
