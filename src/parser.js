@@ -546,16 +546,50 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor, conte
       ? (lineColors.length > 1 ? lineColors.length * 2 : 4)
       : (endRound - startRound + 1);
 
+    const shapedMatch = parsedDirectCheck.length === 0 && !isOpenEnd && endRound > startRound
+      ? rangeExprClean.match(/\b(?:back|shaping(?:\s+back)?|taper(?:ing)?|decreas(?:e|ing)|increas(?:e|ing)|down|up)\s+to\s+(\d+)\s*(?:sc|hdc|dc|tr|sts?|stitches?)?\b/i)
+      : null;
+
+    if (shapedMatch) {
+      const targetCount = Math.max(3, parseInt(shapedMatch[1], 10));
+      const startCnt = prevCount > 0 ? prevCount : targetCount;
+      const counts = buildShapedRangeCounts(startCnt, targetCount, totalRounds);
+      let runningPrev = prevCount;
+      for (let i = 0; i < totalRounds; i++) {
+        const colorIdx = Math.min(totalColors - 1, Math.floor((i * totalColors) / totalRounds));
+        const roundColor = lineColors.length > 0 ? lineColors[colorIdx] : activeColor;
+        const roundSt = synthesizeTransitionStitches(runningPrev, counts[i], primaryStitch);
+        const rec = buildRoundRecord({
+          roundNum: startRound + i,
+          stitches: roundSt,
+          prevCount: runningPrev,
+          isMR: i === 0 && isMR,
+          loopMode: i === 0 ? loopMode : 'both',
+          color: roundColor,
+          nextColor: i === totalRounds - 1 ? nextColor : null,
+          raw: line,
+          declared: null
+        });
+        rounds.push(rec);
+        runningPrev = rec.count;
+      }
+      return rounds;
+    }
+
     const perRoundCount = parsedDirectCheck.length > 1
       ? parsedDirectCheck.reduce((acc, s) => acc + stitchStats(s).produced, 0)
       : (prevCount || 30);
+    const hasTransitionNote = /\b(?:increase|decrease|adjust|achieve)\b/i.test(text);
 
     for (let i = 0; i < totalRounds; i++) {
       const colorIdx = Math.min(totalColors - 1, Math.floor((i * totalColors) / totalRounds));
       const roundColor = lineColors.length > 0 ? lineColors[colorIdx] : activeColor;
-      const stitches = parsedDirectCheck.length > 1
-        ? [...parsedDirectCheck]
-        : Array(perRoundCount).fill(primaryStitch);
+      const roundPrev = i === 0 ? prevCount : rounds[i - 1].count;
+      const stitches = i === 0 && !isOpenEnd && hasTransitionNote && roundPrev > 0 && roundPrev !== perRoundCount
+        ? synthesizeTransitionStitches(roundPrev, perRoundCount, primaryStitch)
+        : parsedDirectCheck.length > 1
+          ? [...parsedDirectCheck]
+          : Array(perRoundCount).fill(primaryStitch);
 
       // Keep BLO/FLO across explicit short ranges like "R8-R9: BLO, 22 sc" so both rounds expose front loops
       const keepLoopAcross = !isOpenEnd && totalRounds <= 2;
@@ -564,10 +598,11 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor, conte
       rounds.push(buildRoundRecord({
         roundNum,
         stitches,
-        prevCount: i === 0 ? prevCount : rounds[i - 1].count,
+        prevCount: roundPrev,
         isMR: i === 0 && isMR,
         loopMode: roundLoop,
         color: roundColor,
+        nextColor: i === totalRounds - 1 ? nextColor : null,
         raw: line,
         declared: null
       }));
@@ -762,10 +797,12 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor, conte
       isMR,
       loopMode,
       color: activeColor,
+      nextColor,
       raw: line,
       declared,
       isUnionRound,
-      attachRef
+      attachRef,
+      ovalChainLen
     }));
   }
 
@@ -779,11 +816,16 @@ function buildRoundRecord({
   isMR,
   loopMode,
   color,
+  nextColor = null,
   raw,
   declared,
   isUnionRound = false,
   attachRef = null,
-  scallopMeta = null
+  scallopMeta = null,
+  ovalChainLen = 0,
+  isCorset = false,
+  isShellEdge = false,
+  shellMeta = null
 }) {
   let consumed = 0;
   let produced = 0;
@@ -796,7 +838,7 @@ function buildRoundRecord({
   let status = 'ok';
   let validationMsg = `${produced} sts`;
   const effectivePrev = isUnionRound && prevCount > 0 ? prevCount * 2 : prevCount;
-  if (!isMR && !isUnionRound && !scallopMeta && effectivePrev > 0 && consumed !== effectivePrev) {
+  if (!isMR && !isUnionRound && !scallopMeta && !isShellEdge && effectivePrev > 0 && consumed !== effectivePrev) {
     status = 'warn';
     validationMsg = `Consumes ${consumed} of ${effectivePrev} sts → ${produced}`;
   } else if (isUnionRound && effectivePrev > 0 && consumed !== effectivePrev && prevCount > 0 && consumed !== prevCount) {
@@ -816,6 +858,10 @@ function buildRoundRecord({
     isUnionRound,
     attachRef,
     scallopMeta,
+    ovalChainLen,
+    isCorset,
+    isShellEdge,
+    shellMeta,
     loopMode,
     primaryStitch: stitches.some((s) => s.startsWith('hdc'))
       ? 'hdc'
@@ -823,6 +869,7 @@ function buildRoundRecord({
         ? 'dc'
         : 'sc',
     color,
+    nextColor,
     notation: (isMR ? 'MR, ' : '') + (loopMode !== 'both' ? `${loopMode}, ` : '') + formatStitchList(stitches),
     raw,
     status,
@@ -868,13 +915,16 @@ function parseAssemblyLine(line, assembly) {
     }
   }
 
-  // Embroidered nose color & row offset
+  // Embroidered nose color, shape & row offset
   if (/\bnose\b|\bnariz\b/.test(low)) {
     const col = resolveColor(line);
     if (col) assembly.nose.color = col.hex;
     const belowMatch = line.match(/\b(one|two|1|2)\s+rows?\s+below\s+(?:the\s+)?eyes?/i);
     if (belowMatch) {
       assembly.nose.rowsBelowEyes = parseCountToken(belowMatch[1]);
+    }
+    if (/\bheart\b|\bcoraz[oó]n\b/i.test(low)) {
+      assembly.nose.shape = 'heart';
     }
   }
 
@@ -920,6 +970,19 @@ function parseAssemblyLine(line, assembly) {
       for (const col of found) {
         assembly.flowers.push({ location, color: col });
       }
+    }
+  }
+
+  // Star / Starfish accessory notes
+  if (/\b(star|starfish|estrella|estrellita)\b/.test(low)) {
+    const clauses = line.split(/[.;]+/).map((c) => c.trim()).filter(Boolean);
+    for (const clause of clauses) {
+      if (!/\b(star|starfish|estrella|estrellita)\b/i.test(clause)) continue;
+      const col = extractColorList(clause)[0]
+        || resolveColor(clause)
+        || { name: 'Fuchsia', hex: '#db3c89' };
+      const location = /\b(chest|body|pecho)\b/i.test(clause) ? 'chest' : 'head';
+      assembly.stars.push({ location, color: col });
     }
   }
 
