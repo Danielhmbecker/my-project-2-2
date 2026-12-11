@@ -52,51 +52,70 @@ export function resolvePartDirection(part, allParts) {
 }
 
 /**
- * Solve cylindrical profile rings [{ r, y, targetR, round }] for one part in canonical local coordinates
- * (R1 magic ring starts near y=0 and progresses along +Y).
- * Uses Position-Based Dynamics (PBD) meridian stitch projection + internal fiberfill stuffing pressure.
+ * Internal core ring solver for a contiguous list of crochet rounds.
  */
-export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
+function solveRingsCore(rounds, role, hookMm, stuffing, opts = {}) {
   const dims = getStitchDimensions(hookMm);
-  const rounds = part.rounds;
   const M = rounds.length;
-  if (M === 0) return { rings: [], dims, maxRadius: 0, height: 0 };
+  if (M === 0) return { rings: [], dims, maxRadius: 0, height: 0, bloTurnIdx: -1, isClosedEnd: false, isOpenStart: false };
+
+  const isCord = Boolean(opts.isCord);
+  const isOpenStart = opts.isOpenStart ?? (
+    !rounds[0].isMR && (opts.isUnionStart || opts.attachRef != null || rounds[0].loopMode === 'FLO' || role === 'skirt' || role === 'trim')
+  );
 
   // Detect if there is a flat bottom disc followed by an upward BLO wall turn (like a cupcake liner / basket)
   let bloTurnIdx = -1;
-  for (let i = 2; i < M; i++) {
-    if (rounds[i].loopMode === 'BLO' && rounds[i - 1].count >= 18 && rounds[i].count >= rounds[i - 1].count) {
-      const strictlyGrowing = rounds.slice(1, i).every((rd, idx) => rd.count > rounds[idx].count);
-      if (strictlyGrowing || part.role === 'base') {
-        bloTurnIdx = i;
-        break;
+  if (!isOpenStart) {
+    for (let i = 2; i < M; i++) {
+      if (rounds[i].loopMode === 'BLO' && rounds[i - 1].count >= 18 && rounds[i].count >= rounds[i - 1].count) {
+        const strictlyGrowing = rounds.slice(1, i).every((rd, idx) => rd.count > rounds[idx].count);
+        if (strictlyGrowing || role === 'base') {
+          bloTurnIdx = i;
+          break;
+        }
       }
     }
   }
 
   // Ideal radius for round k from stitch circumference: C = n * w
-  const idealR = rounds.map((r) => (r.count * dims.width) / (2 * Math.PI));
-  const stepL = rounds.map((r) => getRoundHeight(r, dims));
+  const idealR = rounds.map((rd) => {
+    const rawR = (rd.count * dims.width) / (2 * Math.PI);
+    if (isCord) return Math.max(dims.yarnRadius * 1.45, rawR * 0.88);
+    return rawR;
+  });
+  const stepL = rounds.map((rd) => {
+    if (isCord) return dims.sc * 0.82;
+    return getRoundHeight(rd, dims);
+  });
   const maxRoundCount = Math.max(...rounds.map((rd) => rd.count));
   const lastCount = rounds[M - 1].count;
   const hasEndDec = rounds[M - 1].stitches?.some((s) => s.includes('dec'));
-  const isClosedEnd = M >= 3 && lastCount <= 10 && (lastCount < maxRoundCount || hasEndDec);
+  const isClosedEnd = opts.forceOpenEnd
+    ? false
+    : (M >= 3 && lastCount <= 10 && (lastCount < maxRoundCount || hasEndDec));
 
-  const isTubularLimb = (part.role === 'limb' || part.role === 'tail' || part.role === 'arm' || part.role === 'leg') && maxRoundCount <= 14;
-  const isCupcakeWall = bloTurnIdx > 0 && part.role === 'base';
+  const isTubularLimb = isCord || ((role === 'limb' || role === 'tail' || role === 'arm' || role === 'leg' || role === 'antenna') && maxRoundCount <= 14);
+  const isCupcakeWall = bloTurnIdx > 0 && role === 'base';
 
   // Calibrate internal fiberfill pressure by part role
   const localStuffing = isCupcakeWall
     ? 0.05 * stuffing
-    : bloTurnIdx > 0
-      ? 0.65 * stuffing
-      : part.role === 'hood'
-        ? 0.75 * stuffing
-        : (M <= 4 && !isClosedEnd)
-          ? 0.12 * stuffing
-          : isTubularLimb
-            ? 0.32 * stuffing
-            : stuffing;
+    : isCord
+      ? 0.08 * stuffing
+      : (role === 'skirt' || role === 'trim')
+        ? 0.06 * stuffing
+        : role === 'wing'
+          ? 0.24 * stuffing
+          : bloTurnIdx > 0
+            ? 0.65 * stuffing
+            : role === 'hood'
+              ? 0.75 * stuffing
+              : (M <= 4 && !isClosedEnd)
+                ? 0.12 * stuffing
+                : isTubularLimb
+                  ? 0.32 * stuffing
+                  : stuffing;
 
   // Detect intentional waist/pinch rounds (e.g. R6=16 between 24 and 24)
   const isPinch = rounds.map((rd, i) =>
@@ -114,7 +133,7 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
       y[i] = i * 0.16;
     } else if (i === 0) {
       r[0] = Math.max(minR, idealR[0]);
-      y[0] = stepL[0] * 0.45;
+      y[0] = isOpenStart ? 0 : stepL[0] * 0.45;
     } else if (bloTurnIdx > 0 && i >= bloTurnIdx) {
       const flare = isCupcakeWall ? (i - bloTurnIdx + 1) * dims.width * 0.08 : 0;
       r[i] = Math.max(minR, idealR[i] + flare);
@@ -122,10 +141,30 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
       y[i] = y[i - 1] + Math.sqrt(Math.max(0.25 * stepL[i] * stepL[i], stepL[i] * stepL[i] - dR * dR));
     } else {
       r[i] = Math.max(minR, idealR[i]);
-      y[i] = y[i - 1] + stepL[i] * 0.72;
+      y[i] = y[i - 1] + stepL[i] * 0.78;
     }
   }
   let yTop = y[M - 1] + (isClosedEnd && bloTurnIdx < 0 ? stepL[M - 1] * 0.45 : 0);
+
+  // Single-round open ring (e.g. scalloped trim): return directly without iterative collapse
+  if (M === 1 && isOpenStart) {
+    return {
+      rings: [{
+        roundIndex: 0,
+        roundNum: rounds[0].roundNum,
+        r: r[0],
+        y: 0,
+        targetR: idealR[0],
+        round: rounds[0]
+      }],
+      dims,
+      maxRadius: r[0],
+      height: stepL[0],
+      bloTurnIdx: -1,
+      isClosedEnd: false,
+      isOpenStart: true
+    };
+  }
 
   // Iterative PBD + Stuffing Pressure solver
   const iterations = 260;
@@ -136,8 +175,8 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
       if (bloTurnIdx > 0 && i <= bloTurnIdx) continue;
       if (isPinch[i]) continue;
 
-      const prevR = i === 0 ? 0 : r[i - 1];
-      const prevY = i === 0 ? yBot : y[i - 1];
+      const prevR = i === 0 ? (isOpenStart ? r[0] : 0) : r[i - 1];
+      const prevY = i === 0 ? (isOpenStart ? y[0] - stepL[0] : yBot) : y[i - 1];
       const nextR = i === M - 1 ? (isClosedEnd ? 0 : r[i]) : r[i + 1];
       const nextY = i === M - 1 ? (isClosedEnd ? yTop : y[i] + stepL[i]) : y[i + 1];
 
@@ -147,12 +186,12 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
       r[i] += (tY / tLen) * pressure;
       y[i] += (-tR / tLen) * pressure * 0.55;
     }
-    if (bloTurnIdx < 0 && !isTubularLimb) {
+    if (bloTurnIdx < 0 && !isTubularLimb && !isOpenStart) {
       yBot -= pressure * 0.08;
       if (isClosedEnd) yTop += pressure * 0.08;
     }
 
-    // 2. Nonlinear yarn hoop tension (yields gently up to +13% radial stretch when stuffed, locks tight beyond)
+    // 2. Nonlinear yarn hoop tension
     for (let i = 0; i < M; i++) {
       if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
       let target = idealR[i];
@@ -171,10 +210,10 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
       r[i] = Math.max(minR, r[i]);
     }
 
-    // 3. Meridian stitch height projection with multi-pass convergence (preserving true row heights L_k)
-    const capSlack = part.role === 'hood' ? (1 + 0.12 * localStuffing) : (1 + 0.06 * localStuffing);
+    // 3. Meridian stitch height projection with multi-pass convergence
+    const capSlack = role === 'hood' ? (1 + 0.12 * localStuffing) : (1 + 0.06 * localStuffing);
     for (let pass = 0; pass < 4; pass++) {
-      if (!(bloTurnIdx > 0)) {
+      if (!(bloTurnIdx > 0) && !isOpenStart) {
         const dR = r[0];
         const dY = y[0] - yBot;
         const dist = Math.hypot(dR, dY) || 1e-4;
@@ -230,12 +269,12 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
         }
       }
     }
-    if (bloTurnIdx < 0 && y[0] < yBot + 0.15) y[0] = yBot + 0.15;
+    if (bloTurnIdx < 0 && !isOpenStart && y[0] < yBot + 0.15) y[0] = yBot + 0.15;
     if (isClosedEnd && bloTurnIdx < 0 && yTop < y[M - 1] + 0.15) yTop = y[M - 1] + 0.15;
   }
 
   // Shift y so canonical bottom rests cleanly at y=0
-  const shiftY = bloTurnIdx > 0 ? -y[0] : -yBot;
+  const shiftY = (bloTurnIdx > 0 || isOpenStart) ? -y[0] : -yBot;
   let maxRadius = 0;
   const rings = [];
   for (let i = 0; i < M; i++) {
@@ -258,8 +297,88 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
     maxRadius,
     height,
     bloTurnIdx,
-    isClosedEnd
+    isClosedEnd,
+    isOpenStart
   };
+}
+
+/**
+ * Solve cylindrical (or bilobed/flattened) profile rings for one part in canonical local coordinates.
+ */
+export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
+  const rounds = part.rounds;
+  const M = rounds.length;
+  if (M === 0) return { rings: [], dims: getStitchDimensions(hookMm), maxRadius: 0, height: 0 };
+
+  // Bilobed wing (two identical rounded lobes R1..joinIdx joined into a flattened union base R(joinIdx+1)..end)
+  if (part.bilobedJoinIndex && part.bilobedJoinIndex > 0 && part.bilobedJoinIndex < M) {
+    const joinIdx = part.bilobedJoinIndex;
+    const lobeRounds = rounds.slice(0, joinIdx);
+    const baseRounds = rounds.slice(joinIdx);
+
+    const lobeProfile = solveRingsCore(lobeRounds, part.role, hookMm, stuffing, {
+      isOpenStart: false,
+      forceOpenEnd: true
+    });
+    const baseProfile = solveRingsCore(baseRounds, part.role, hookMm, stuffing, {
+      isOpenStart: true,
+      forceOpenEnd: true
+    });
+
+    const crossScale = { x: 1.44, z: 0.36 };
+    const rUnion = baseProfile.rings[0].r;
+    const rxUnion = rUnion * crossScale.x;
+    const rzUnion = rUnion * crossScale.z;
+
+    const lobeBaseR = lobeProfile.rings[lobeProfile.rings.length - 1].r || 1;
+    lobeProfile.crossScale = {
+      x: (rxUnion * 0.50) / lobeBaseR,
+      z: rzUnion / lobeBaseR
+    };
+    baseProfile.crossScale = crossScale;
+
+    const lobeOffsetX = rxUnion * 0.49;
+    const totalHeight = baseProfile.height + lobeProfile.height;
+
+    // Combined rings list for scrubber/timeline metadata (lobe rounds then base rounds)
+    const combinedRings = [
+      ...lobeProfile.rings.map((rg, idx) => ({ ...rg, roundIndex: idx })),
+      ...baseProfile.rings.map((rg, idx) => ({ ...rg, roundIndex: joinIdx + idx, y: lobeProfile.height + rg.y }))
+    ];
+
+    return {
+      rings: combinedRings,
+      dims: baseProfile.dims,
+      maxRadius: rxUnion,
+      height: totalHeight,
+      bloTurnIdx: -1,
+      isClosedEnd: false,
+      isOpenStart: false,
+      crossScale,
+      bilobed: {
+        joinIdx,
+        lobeProfile,
+        baseProfile,
+        lobeOffsetX,
+        baseHeight: baseProfile.height,
+        lobeHeight: lobeProfile.height,
+        totalHeight
+      }
+    };
+  }
+
+  const profile = solveRingsCore(rounds, part.role, hookMm, stuffing, {
+    isCord: part.isCord,
+    isUnionStart: part.isUnionStart,
+    attachRef: part.attachRef
+  });
+
+  if (part.role === 'wing') {
+    profile.crossScale = { x: 1.44, z: 0.36 };
+    profile.maxRadius = profile.maxRadius * 1.44;
+  }
+
+  return profile;
 }
 
 /**
