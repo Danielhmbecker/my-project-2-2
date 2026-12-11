@@ -100,6 +100,18 @@
       "created_at": "2026-12-11T16:18:50.327Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "c71e5bdb-4331-4ae9-9ac9-82bfb9a33d2e",
+      "role": "agent",
+      "content": "Fixed the pattern parser, 3D solver, and stitch builder so multi-part amigurumi patterns like **Adagatina** assemble cleanly into **one complete figure** (with 0 errors, 0 warnings, and 0 stray parts), and added **Adagatina** as a built-in tab in the **Gabby's Dollhouse** folder.\n\n### What was fixed\n- **Union Rounds & Standing Legs** ([parser.js](file:///home/agent/workspace/src/parser.js), [solver.js](file:///home/agent/workspace/src/solver.js)):\n  - `R5 (Union Round): ...` and `Union Round: 20 sc` now stay inside their parent part instead of splitting off into stray generic parts.\n  - When a `Body` begins with a union round continuing from `Legs (x2)`, the two legs stand side-by-side underneath and join seamlessly into the open-start body, supporting the head on top.\n- **Skirt & Scalloped Dress Details** ([parser.js](file:///home/agent/workspace/src/parser.js), [solver.js](file:///home/agent/workspace/src/solver.js), [stitchBuilder.js](file:///home/agent/workspace/src/stitchBuilder.js)):\n  - Added `(motif) around` / `repeat around` expansion and `FLO (from R8/R9 of body)` round-reference attachment.\n  - The **Medium Yellow Skirt** attaches directly to Body R8 and flares downward over the hips; the **Leaf Green Dress Details** attach to Body R9 as 11 scalloped yarn arches draping over the waist.\n- **Bilobed Fairy Wings** ([parser.js](file:///home/agent/workspace/src/parser.js), [solver.js](file:///home/agent/workspace/src/solver.js), [stitchBuilder.js](file:///home/agent/workspace/src/stitchBuilder.js)):\n  - Recognizes `[Repeat for second piece to join]` + `Union Round: 20 sc`, building flattened twin-lobe white wings attached symmetrically to the back of the body.\n- **Antennae, Tail Cord & Capullo Tail Tip** ([parser.js](file:///home/agent/workspace/src/parser.js), [solver.js](file:///home/agent/workspace/src/solver.js)):\n  - Splits `Antennae/Tail Cords (x3, Leaf Green or Tender Pink)` into curved Leaf Green antennae on the head crown (`ch 6`) and a curved Tender Pink tail cord at the back bottom of the body (`ch 12`), with the **Mexican Pink Capullo Tail Tip** attached right onto the free end of the tail.\n- **Assembly & Details + Yarn Shades** ([colors.js](file:///home/agent/workspace/src/colors.js), [parser.js](file:///home/agent/workspace/src/parser.js), [stitchBuilder.js](file:///home/agent/workspace/src/stitchBuilder.js)):\n  - Added multi-word yarn colors (`Tender Pink`, `Leaf Green`, `Medium Yellow`, `Mexican Pink`).\n  - Parses the `Assembly & Details:` section for exact safety eye row & stitch separation (between R9 and R10, 6 stitches apart), white conjunctiva arcs, long eyelashes, Mexican Pink nose one row below the eyes, top-of-head ear placement at R3, and 3D crocheted flowers (1 white + 2 yellow on the head crown, 1 yellow on the chest).\n- **Built-in Tab & Syntax Guide** ([main.js](file:///home/agent/workspace/src/main.js), [index.html](file:///home/agent/workspace/index.html)):\n  - Added **Adagatina** to the **Gabby's Dollhouse** folder alongside **Pastelillo** and **DJ Music** (both verified intact).\n\nYou can view the live assembled model here:\nhttps://antigravity.luch.dev/site/f0ceabb4-6c06-44a3-9bb1-6f404eca52cc/7710f6fdb86870ba556a532e/",
+      "status": "completed",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "fa72c996-bd05-405c-baef-f11c8d356e61",
+      "created_at": "2026-12-11T16:32:12.731Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
