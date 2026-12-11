@@ -113,6 +113,11 @@ function getLocalRingRY(ring, profile, direction) {
   };
 }
 
+function corsetDeltaY(theta, boost) {
+  if (!boost) return 0;
+  return (Math.pow(Math.abs(Math.sin(theta)), 2.2) - 0.37) * boost;
+}
+
 /**
  * Evaluate a point on a ring with optional cross-section scale, spine offset, and skirt ruffle wave.
  */
@@ -145,6 +150,7 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
       y: capY,
       ox: rings[0].offsetX || 0,
       oz: rings[0].offsetZ || 0,
+      corsetBoost: 0,
       frac: 0,
       color: new THREE.Color(overrideHex || rings[0].round.color.hex).multiplyScalar(darkenFactor)
     });
@@ -152,8 +158,8 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
     // Open single-ring band: extrude a thin collar strip
     const p = getLocalRingRY(rings[0], profile, direction);
     const col = new THREE.Color(overrideHex || rings[0].round.color.hex).multiplyScalar(darkenFactor);
-    meridian.push({ r: Math.max(0.2, p.r + radialOffset), y: p.y + profile.dims.sc * 0.45, ox: p.ox, oz: p.oz, frac: 0, color: col });
-    meridian.push({ r: Math.max(0.2, p.r + radialOffset), y: p.y - profile.dims.sc * 0.45, ox: p.ox, oz: p.oz, frac: 1, color: col.clone() });
+    meridian.push({ r: Math.max(0.2, p.r + radialOffset), y: p.y + profile.dims.sc * 0.45, ox: p.ox, oz: p.oz, corsetBoost: 0, frac: 0, color: col });
+    meridian.push({ r: Math.max(0.2, p.r + radialOffset), y: p.y - profile.dims.sc * 0.45, ox: p.ox, oz: p.oz, corsetBoost: 0, frac: 1, color: col.clone() });
   }
 
   if (!(profile.isOpenStart && visibleCount === 1)) {
@@ -164,6 +170,7 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
         y: p.y,
         ox: p.ox,
         oz: p.oz,
+        corsetBoost: rings[i].corsetBoost || 0,
         frac: rings.length > 1 ? i / (rings.length - 1) : 0,
         color: new THREE.Color(overrideHex || rings[i].round.color.hex).multiplyScalar(darkenFactor)
       });
@@ -178,6 +185,7 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
       y: direction === 'down' ? 0 : profile.height,
       ox: last.ox,
       oz: last.oz,
+      corsetBoost: 0,
       frac: 1,
       color: last.color.clone()
     });
@@ -197,7 +205,7 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
     for (let s = 0; s <= radialSegments; s++) {
       const theta = (s / radialSegments) * Math.PI * 2;
       const idx = m * rowStride + s;
-      const ev = evalRingPoint(pt.r, pt.y, pt.ox, pt.oz, theta, profile, pt.frac);
+      const ev = evalRingPoint(pt.r, pt.y + corsetDeltaY(theta, pt.corsetBoost), pt.ox, pt.oz, theta, profile, pt.frac);
       positions[idx * 3] = ev.x;
       positions[idx * 3 + 1] = ev.y;
       positions[idx * 3 + 2] = ev.z;
@@ -280,8 +288,18 @@ function computeStitchPlacements(profile, direction, overrideHex = null) {
     const N = stitches.length;
     const ringCol = new THREE.Color(overrideHex || curRing.round.color.hex);
 
-    // Spiral phase offset so stitches naturally progress helically
-    const baseAngle = (k * 0.41) % (Math.PI * 2);
+    // Spiral phase offset so stitches naturally progress helically (or align corset bust peaks to Front +Z / Back -Z)
+    let baseAngle = (k * 0.41) % (Math.PI * 2);
+    if (curRing.round.isCorset) {
+      const firstDc = stitches.indexOf('dc');
+      const lastDc = firstDc >= 0 ? (() => {
+        let end = firstDc;
+        while (end + 1 < N && stitches[end + 1] === 'dc') end++;
+        return end;
+      })() : -1;
+      const centerIdx = firstDc >= 0 ? 0.5 * (firstDc + lastDc) : N * 0.25;
+      baseAngle = Math.PI / 2 - ((centerIdx + 0.5) / N) * Math.PI * 2;
+    }
 
     // Outward normal in (r, y) meridian plane
     const dR = curRY.r - prevRY.r;
@@ -308,13 +326,15 @@ function computeStitchPlacements(profile, direction, overrideHex = null) {
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      const pBaseEv = evalRingPoint(prevSubR, prevSubY, prevSubOx, prevSubOz, theta, profile, prevFrac);
-      const pTopEv = evalRingPoint(curRY.r, curRY.y, curRY.ox, curRY.oz, theta, profile, curFrac);
+      const prevCorsetBoost = k > 0 ? (rings[k - 1].corsetBoost || 0) : 0;
+      const curCorsetBoost = curRing.corsetBoost || 0;
+      const pBaseEv = evalRingPoint(prevSubR, prevSubY + corsetDeltaY(theta, prevCorsetBoost), prevSubOx, prevSubOz, theta, profile, prevFrac);
+      const pTopEv = evalRingPoint(curRY.r, curRY.y + corsetDeltaY(theta, curCorsetBoost), curRY.ox, curRY.oz, theta, profile, curFrac);
       const pBase = new THREE.Vector3(pBaseEv.x, pBaseEv.y, pBaseEv.z);
       const pTop = new THREE.Vector3(pTopEv.x, pTopEv.y, pTopEv.z);
 
       const yAxis = pTop.clone().sub(pBase);
-      const stitchH = Math.max(dims.sc * 0.65, yAxis.length());
+      const stitchH = Math.max(dims.sc * 0.42, yAxis.length());
       if (yAxis.lengthSq() < 1e-6) yAxis.set(0, dirSign, 0);
       else yAxis.normalize();
 
