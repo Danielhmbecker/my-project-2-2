@@ -18,12 +18,18 @@ function cleanLine(raw) {
  */
 function inferPartRole(name) {
   const s = name.toLowerCase();
+  if (/\b(capullo|tail\s*tip|bud|pompon|pom-?pom)\b/.test(s)) return 'tail_tip';
+  if (/\b(antenna|antennae|antena|antenas|feeler|feelers|tendril|tendrils)\b/.test(s)) return 'antenna';
+  if (/\b(wing|wings|ala|alas)\b/.test(s)) return 'wing';
+  if (/\b(skirt|falda|tutu|peplum|petticoat)\b/.test(s)) return 'skirt';
+  if (/\b(dress\s*details?|ruffle|ruffles|scallop|frill|collar|trim|border|petal|petals|volante|calyx)\b/.test(s)) return 'trim';
+  if (/\b(flower|flowers|flor|flores|blossom|daisy|rose)\b/.test(s)) return 'flower';
   if (/\b(hood|capucha|beanie|hat|gorro|helmet)\b/.test(s)) return 'hood';
   if (/\b(base|liner|cup|capacillo|pot)\b/.test(s)) return 'base';
   if (/\b(body|torso|cuerpo|trunk)\b/.test(s)) return 'body';
   if (/\b(head|cabeza|frosting|dome|top)\b/.test(s)) return 'head';
   if (/\b(ear|oreja|ears|orejas)\b/.test(s)) return 'ear';
-  if (/\b(arm|brazo|arms|brazos|hand|wing)\b/.test(s)) return 'arm';
+  if (/\b(arm|brazo|arms|brazos|hand)\b/.test(s)) return 'arm';
   if (/\b(leg|pierna|legs|piernas|foot|feet|patita)\b/.test(s)) return 'leg';
   if (/\b(limb|limbs|tentacle|tentacles|extremidad|extremidades|pata|patas)\b/.test(s)) return 'limb';
   if (/\b(tail|cola)\b/.test(s)) return 'tail';
@@ -144,19 +150,21 @@ function stitchStats(st) {
       return { consumed: 2, produced: 1 };
     case 'ch':
       return { consumed: 0, produced: 1 };
+    case 'skip':
+      return { consumed: 1, produced: 0 };
     default:
       return { consumed: 1, produced: 1 };
   }
 }
 
 /**
- * Parse a flat sequence of stitch tokens like "2 sc, 1 inc" or "6 inc" or "36 sc".
+ * Parse a flat sequence of stitch tokens like "2 sc, 1 inc" or "6 inc" or "36 sc" or "ch 3, skip 1, sl st".
  */
 function parseSimpleTokenList(expr) {
   const stitches = [];
   const clean = expr
     .replace(/\b(MR|Magic Ring|AM)\b/gi, '')
-    .replace(/\b(BLO|FLO|Back loops? only|Front loops? only)\b/gi, '')
+    .replace(/\b(BLO|FLO|(?:remaining\s+)?Back loops?(?:\s*only)?|(?:remaining\s+)?Front loops?(?:\s*only)?)\b/gi, '')
     .replace(/\b(sl\s*st|slst)\b/gi, 'slst')
     .replace(/\bhdc\s*inc\b/gi, 'hdc_inc')
     .replace(/\bhdc\s*dec\b/gi, 'hdc_dec')
@@ -164,20 +172,29 @@ function parseSimpleTokenList(expr) {
     .replace(/\bdc\s*dec\b/gi, 'dc_dec')
     .replace(/\b(sc2tog|inv\s*dec)\b/gi, 'dec')
     .replace(/\bhdc2tog\b/gi, 'hdc_dec')
-    .replace(/\bdc2tog\b/gi, 'dc_dec');
+    .replace(/\bdc2tog\b/gi, 'dc_dec')
+    .replace(/\b(sk|skip)\b/gi, 'skip');
 
   const parts = clean.split(/[,+]+/).map((p) => p.trim()).filter(Boolean);
   for (const part of parts) {
     // Match stitch type followed by xN first (e.g. "Inc x6", "Dec x6", "sc x 30")
-    const mRev = part.match(/^(sc|inc|dec|hdc_inc|hdc_dec|hdc|dc_inc|dc_dec|dc|tr|slst|ch)\s*[x*×]\s*(\d+)\b/i);
+    const mRev = part.match(/^(sc|inc|dec|hdc_inc|hdc_dec|hdc|dc_inc|dc_dec|dc|tr|slst|ch|skip)\s*[x*×]\s*(\d+)\b/i);
     if (mRev) {
       const type = mRev[1].toLowerCase();
       const count = parseInt(mRev[2], 10);
       for (let i = 0; i < count; i++) stitches.push(type);
       continue;
     }
+    // Match "ch 3", "skip 1", "slst 2" (stitch type followed by bare count)
+    const mCh = part.match(/^(ch|skip)\s+(\d+)\b/i);
+    if (mCh) {
+      const type = mCh[1].toLowerCase();
+      const count = parseInt(mCh[2], 10);
+      for (let i = 0; i < count; i++) stitches.push(type);
+      continue;
+    }
     // Match optional count + stitch type, e.g., "3 sc", "inc", "6 inc", "1 dec"
-    const m = part.match(/^(\d+)?\s*(sc|inc|dec|hdc_inc|hdc_dec|hdc|dc_inc|dc_dec|dc|tr|slst|ch)\b/i);
+    const m = part.match(/^(\d+)?\s*(sc|inc|dec|hdc_inc|hdc_dec|hdc|dc_inc|dc_dec|dc|tr|slst|ch|skip)\b/i);
     if (m) {
       const count = m[1] ? parseInt(m[1], 10) : 1;
       const type = m[2].toLowerCase();

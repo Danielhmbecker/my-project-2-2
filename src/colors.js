@@ -112,8 +112,12 @@ export const SWATCH_SUGGESTIONS = [
   { name: 'Brown', hex: '#9c6848' }
 ];
 
+const MULTI_WORD_KEYS = Object.keys(YARN_PALETTE)
+  .filter((k) => k.includes(' '))
+  .sort((a, b) => b.length - a.length);
+
 /**
- * Resolve a color name (e.g. "Turquoise", "Cream yarn", "#db3c89") to { name, hex }.
+ * Resolve a color name (e.g. "Turquoise", "Tender Pink", "Cream yarn", "#db3c89") to { name, hex }.
  * Returns null if no recognizable color is found.
  */
 export function resolveColor(raw) {
@@ -132,12 +136,21 @@ export function resolveColor(raw) {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\byarn\b|\bhilo\b|\bcolor\b|\bchange\b/gi, ' ')
+    .replace(/\byarn\b|\bhilo\b|\bcolor\b|\bchange\b|\bthread\b/gi, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
   // Direct lookup
   if (YARN_PALETTE[normalized]) {
     return { ...YARN_PALETTE[normalized] };
+  }
+
+  // Multi-word phrase lookup (prefer exact shades like "tender pink", "mexican pink", "leaf green")
+  for (const key of MULTI_WORD_KEYS) {
+    const re = new RegExp(`\\b${key.replace(/\s+/g, '\\s+')}\\b`, 'i');
+    if (re.test(normalized)) {
+      return { ...YARN_PALETTE[key] };
+    }
   }
 
   // Token search inside phrase
@@ -151,13 +164,14 @@ export function resolveColor(raw) {
 }
 
 /**
- * Extract an ordered list of colors from a phrase like "change colors: Turquoise, Lilac, Fuchsia".
+ * Extract an ordered list of colors from a phrase like "change colors: Turquoise, Lilac, Fuchsia"
+ * or "Tender Pink transitioning to Leaf Green" or "Leaf Green or Tender Pink".
  */
 export function extractColorList(text) {
   if (!text) return [];
   const results = [];
   const seen = new Set();
-  const parts = text.split(/[,;/+&]+|\band\b|\by\b/i);
+  const parts = text.split(/[,;/+&]+|\btransitioning\s+to\b|\bto\b|\band\b|\bor\b|\by\b|\bo\b/i);
   for (const part of parts) {
     const resolved = resolveColor(part);
     if (resolved && !seen.has(resolved.name)) {
