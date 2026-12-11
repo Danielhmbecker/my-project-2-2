@@ -17,13 +17,11 @@ function cleanLine(raw) {
  * Determine semantic part role from part title for default orientation & assembly.
  */
 function inferPartRole(name) {
-  const s = name
-    .toLowerCase()
-    .replace(/\b(top[- ]?down|bottom[- ]?up)\b/g, '')
-    .trim();
-  if (/\b(base|liner|cup|capacillo|pot|trunk)\b/.test(s)) return 'base';
-  if (/\b(head|cabeza|frosting|cap|dome)\b/.test(s)) return 'head';
-  if (/\b(body|torso)\b/.test(s)) return 'body';
+  const s = name.toLowerCase();
+  if (/\b(base|liner|cup|capacillo|body|torso|pot|trunk)\b/.test(s)) {
+    return /\b(base|liner|cup|capacillo|pot)\b/.test(s) ? 'base' : 'body';
+  }
+  if (/\b(head|cabeza|frosting|cap|dome|top)\b/.test(s)) return 'head';
   if (/\b(ear|oreja|ears|orejas)\b/.test(s)) return 'ear';
   if (/\b(arm|brazo|arms|brazos|hand|wing)\b/.test(s)) return 'arm';
   if (/\b(leg|pierna|legs|piernas|foot|feet|patita)\b/.test(s)) return 'leg';
@@ -151,7 +149,6 @@ function stitchStats(st) {
 
 /**
  * Parse a flat sequence of stitch tokens like "2 sc, 1 inc" or "6 inc" or "36 sc".
- * Also supports color shorthand like "10 Purple" (parsed as 10 sc).
  */
 function parseSimpleTokenList(expr) {
   const stitches = [];
@@ -183,13 +180,6 @@ function parseSimpleTokenList(expr) {
       const type = mRev[1].toLowerCase();
       const count = parseInt(mRev[2], 10);
       for (let i = 0; i < count; i++) stitches.push(type);
-      continue;
-    }
-    // Match "10 Purple" -> 10 sc
-    const mColorCount = part.match(/^(\d+)\s+([a-zA-Z]+)$/);
-    if (mColorCount && resolveColor(mColorCount[2])) {
-      const count = parseInt(mColorCount[1], 10);
-      for (let i = 0; i < count; i++) stitches.push('sc');
     }
   }
   return stitches;
@@ -285,68 +275,13 @@ function detectLineColors(text) {
     const col = resolveColor(am[1]);
     if (col) return [col];
   }
-  const parenColor = text.match(/\(([^)]*(?:yarn|color|turquoise|lilac|fuchsia|cream|aqua|pink|yellow|coral|blue|green|brown|white|black|purple|lime|peach|red|turquesa|lila|fiusha|crudo)[^)]*)\)/i);
+  const parenColor = text.match(/\(([^)]*(?:yarn|color|turquoise|lilac|fuchsia|cream|aqua|pink|yellow|coral|blue|green|brown|white|black|turquesa|lila|fiusha|crudo)[^)]*)\)/i);
   if (parenColor) {
     const list = extractColorList(parenColor[1]);
     if (list.length) return list;
   }
   const single = resolveColor(text);
   return single ? [single] : [];
-}
-
-function splitOutsideParens(str) {
-  const out = [];
-  let cur = '';
-  let depth = 0;
-  for (const ch of str) {
-    if (ch === '(' || ch === '[') depth++;
-    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
-    if (ch === ',' && depth === 0) {
-      if (cur.trim()) out.push(cur.trim());
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur.trim()) out.push(cur.trim());
-  return out;
-}
-
-/**
- * Parse a single round expression with multiple in-round color segments,
- * e.g. "10 sc [Purple], 10 sc [Peach], 10 sc [Purple]" or "[Purple] 10 sc, [Peach] 10 sc".
- */
-function parseMultiColorRound(rawExpr, defaultColor) {
-  const tokens = splitOutsideParens(rawExpr);
-  const seenColors = new Set();
-  for (const tok of tokens) {
-    const c = detectLineColors(tok);
-    if (c.length > 0) seenColors.add(c[0].name);
-  }
-  if (seenColors.size < 2) return null;
-
-  const allStitches = [];
-  const stitchColors = [];
-  let runningColor = defaultColor;
-
-  for (const tok of tokens) {
-    const segColors = detectLineColors(tok);
-    if (segColors.length > 0) runningColor = segColors[0];
-
-    const cleanTok = tok
-      .replace(/\[[^\]]+\]/g, '')
-      .replace(/@[a-zA-Z0-9#_-]+/g, '')
-      .trim();
-
-    if (!cleanTok) continue;
-    const segStitches = parseRoundExpression(cleanTok);
-    for (const st of segStitches) {
-      allStitches.push(st);
-      stitchColors.push(runningColor);
-    }
-  }
-
-  return allStitches.length > 0 ? { stitches: allStitches, stitchColors } : null;
 }
 
 /**
@@ -375,35 +310,12 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
   const lineColors = detectLineColors(text);
   const activeColor = lineColors[0] || currentColor || DEFAULT_PART_COLOR;
 
-  // Strip color annotations before parsing single-color stitch tokens
+  // Strip color annotations before parsing stitch tokens
   let stitchText = text
     .replace(/\[[^\]]+\]/g, '')
     .replace(/@[a-zA-Z0-9#_-]+/g, '')
-    .replace(/\((?:[^)]*(?:change\s*colors?|color|yarn|turquoise|lilac|fuchsia|cream|aqua|pink|yellow|coral|blue|green|brown|white|black|purple|lime|peach|red|turquesa|lila|fiusha|crudo)[^)]*)\)/gi, '')
+    .replace(/\((?:[^)]*(?:change\s*colors?|color|yarn|turquoise|lilac|fuchsia|cream|aqua|pink|yellow|coral|turquesa|lila|fiusha|crudo)[^)]*)\)/gi, '')
     .trim();
-
-  // Check for single-line mid-round tapestry colorwork
-  if (!isOpenEnd && !endRound && !text.includes('->')) {
-    const declaredMulti = extractDeclaredCount(text);
-    const strippedText = declaredMulti !== null
-      ? text.replace(/\(\s*\d+\s*(?:sts?|stitches?)?\s*\)\s*\.?$/i, '').trim()
-      : text;
-    const multi = parseMultiColorRound(strippedText, activeColor);
-    if (multi) {
-      rounds.push(buildRoundRecord({
-        roundNum: startRound,
-        stitches: multi.stitches,
-        stitchColors: multi.stitchColors,
-        prevCount,
-        isMR,
-        loopMode,
-        color: multi.stitchColors[0] || activeColor,
-        raw: line,
-        declared: declaredMulti
-      }));
-      return rounds;
-    }
-  }
 
   // Case A: "R6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia)"
   // or "R6-11: BLO, hdc [Turquoise, Lilac, Fuchsia]" or "R6-11: BLO, 30 hdc [...]"
@@ -586,7 +498,7 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
   return rounds;
 }
 
-function buildRoundRecord({ roundNum, stitches, stitchColors = null, prevCount, isMR, loopMode, color, raw, declared }) {
+function buildRoundRecord({ roundNum, stitches, prevCount, isMR, loopMode, color, raw, declared }) {
   let consumed = 0;
   let produced = 0;
   for (const st of stitches) {
@@ -605,16 +517,9 @@ function buildRoundRecord({ roundNum, stitches, stitchColors = null, prevCount, 
     validationMsg = `Count mismatch: got ${produced}, expected (${declared})`;
   }
 
-  // Expand per-stitch colors if round has inc/dec, or keep uniform color
-  let expandedColors = null;
-  if (stitchColors && stitchColors.length === stitches.length) {
-    expandedColors = stitchColors;
-  }
-
   return {
     roundNum,
     stitches,
-    stitchColors: expandedColors,
     count: produced,
     consumed,
     isMR,
@@ -643,7 +548,6 @@ export function parseCrochetPattern(sourceText) {
   let eyeMm = 8.0;
   let enableSprinkles = false;
   let enableCatFace = false;
-  let enableButtons = false;
 
   // Scan top/global text for hook size, eye size, and title
   for (const raw of lines) {
@@ -660,12 +564,8 @@ export function parseCrochetPattern(sourceText) {
       enableSprinkles = true;
       enableCatFace = true;
     }
-    if (/buzz|buttons/i.test(clean)) {
-      enableButtons = true;
-    }
     if (/@sprinkles/i.test(clean)) enableSprinkles = true;
     if (/@catface|@face/i.test(clean)) enableCatFace = true;
-    if (/@buttons/i.test(clean)) enableButtons = true;
   }
 
   const parts = [];
@@ -797,7 +697,6 @@ export function parseCrochetPattern(sourceText) {
     eyeMm,
     enableSprinkles,
     enableCatFace,
-    enableButtons,
     parts: validParts,
     stats: {
       partCount: validParts.reduce((a, p) => a + p.multiplier, 0),

@@ -156,10 +156,6 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
   for (let m = 0; m < meridian.length; m++) {
     const pt = meridian[m];
     const vCoord = m / Math.max(1, meridian.length - 1);
-    const roundRef = (m >= 1 && m - 1 < visibleCount) ? rings[m - 1].round : null;
-    const stitchCols = (!overrideHex && roundRef?.stitchColors) ? roundRef.stitchColors : null;
-    const baseAngle = (m - 1 >= 0 && roundRef) ? (-Math.PI / 2 + ((m - 1) % 2) * (Math.PI / Math.max(1, roundRef.stitches.length))) : -Math.PI / 2;
-
     for (let s = 0; s <= radialSegments; s++) {
       const theta = (s / radialSegments) * Math.PI * 2;
       const idx = m * rowStride + s;
@@ -167,17 +163,9 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
       positions[idx * 3 + 1] = pt.y;
       positions[idx * 3 + 2] = Math.sin(theta) * pt.r;
 
-      let vCol = pt.color;
-      if (stitchCols && stitchCols.length > 0) {
-        const twoPi = Math.PI * 2;
-        const rel = (((theta - baseAngle) % twoPi) + twoPi) % twoPi;
-        const stIdx = Math.floor((rel / twoPi) * stitchCols.length) % stitchCols.length;
-        vCol = new THREE.Color(stitchCols[stIdx].hex).multiplyScalar(darkenFactor);
-      }
-
-      colors[idx * 3] = vCol.r;
-      colors[idx * 3 + 1] = vCol.g;
-      colors[idx * 3 + 2] = vCol.b;
+      colors[idx * 3] = pt.color.r;
+      colors[idx * 3 + 1] = pt.color.g;
+      colors[idx * 3 + 2] = pt.color.b;
 
       uvs[idx * 2] = (s / radialSegments) * 6;
       uvs[idx * 2 + 1] = vCoord * 4;
@@ -231,10 +219,10 @@ function computeStitchPlacements(inst, overrideHex = null) {
 
     const stitches = curRing.round.stitches;
     const N = stitches.length;
-    const defaultColHex = overrideHex || curRing.round.color.hex;
+    const ringCol = new THREE.Color(overrideHex || curRing.round.color.hex);
 
-    // Back-seam start (-Z) with half-stitch brick stagger so front colorwork windows align cleanly at +Z
-    const baseAngle = -Math.PI / 2 + (k % 2) * (Math.PI / Math.max(1, N));
+    // Spiral phase offset so stitches naturally progress helically
+    const baseAngle = (k * 0.41) % (Math.PI * 2);
 
     // Outward normal in (r, y) meridian plane
     const dR = curRY.r - prevRY.r;
@@ -288,9 +276,6 @@ function computeStitchPlacements(inst, overrideHex = null) {
         zAxis.clone().multiplyScalar(scaleZ)
       );
       mat.setPosition(pBase);
-
-      const stColorHex = overrideHex || curRing.round.stitchColors?.[j]?.hex || defaultColHex;
-      const ringCol = new THREE.Color(stColorHex);
 
       placements.push({
         roundIndex: k,
@@ -354,7 +339,7 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
     const ry = getLocalRingRY(ring, inst.profile, inst.direction);
     const stitches = ring.round.stitches;
     const N = stitches.length;
-    const baseAngle = -Math.PI / 2 + (k % 2) * (Math.PI / Math.max(1, N));
+    const baseAngle = (k * 0.41) % (Math.PI * 2);
 
     const curNodes = [];
     for (let j = 0; j < N; j++) {
@@ -499,96 +484,60 @@ function buildFaceAndSprinkles(assembled, materials, options) {
     }
   }
 
-  // 3. Colorful Embroidered Sprinkles + Cakey Cat Cheek Sprinkle-Whiskers
+  // 3. Colorful Embroidered Sprinkles on Cream Frosting Head & Top Swirl
   if (options.showSprinkles && face.headBounds) {
     const hb = face.headBounds;
-    // Dollmaker Pastelillo sprinkle palette: Turquoise, Lilac, Fuchsia, Canary Yellow, Orange, Sky Blue
-    const sprinkleColors = ['#2bb5b0', '#b695df', '#db3c89', '#f6d658', '#f08a4b', '#5d9be0'];
-    const capsuleGeo = new THREE.CapsuleGeometry(0.64, 2.30, 5, 8);
+    const sprinkleColors = ['#2bb5b0', '#b695df', '#db3c89', '#f5cb5c', '#f08a4b'];
+    const capsuleGeo = new THREE.CapsuleGeometry(0.68, 2.35, 5, 8);
 
-    // 3a. Signature cheek sprinkle-whiskers (2 colorful dashes on each cheek)
-    const whiskerAngles = [0.64, 0.72];
-    const whiskerDy = [-1.4, -4.4];
-    const whiskerTilts = [0.18, -0.14];
-    const whiskerColors = ['#b695df', '#db3c89', '#f08a4b', '#2bb5b0'];
-    let wIdx = 0;
-    for (const sideSign of [-1, 1]) {
-      for (let k = 0; k < 2; k++) {
-        const ang = sideSign * whiskerAngles[k];
-        const wy = (face.eyeWorldY || (hb.minY + hb.height * 0.6)) + whiskerDy[k];
-        const rSurface = (face.eyeRingR || hb.maxR) + 0.7;
-        const pos = new THREE.Vector3(
-          Math.sin(ang) * rSurface,
-          wy,
-          Math.cos(ang) * rSurface
-        );
-        const tangent = new THREE.Vector3(Math.cos(ang), whiskerTilts[k] * sideSign, -Math.sin(ang)).normalize();
-        const mesh = new THREE.Mesh(capsuleGeo, materials.getSprinkleMaterial(whiskerColors[wIdx++ % whiskerColors.length]));
-        mesh.position.copy(pos);
-        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
-        mesh.castShadow = true;
-        detailsGroup.add(mesh);
-      }
-    }
-
-    // 3b. Crown, forehead (between ears) & upper dome sprinkles
+    // Deterministic seeded sprinkle candidates across upper dome & frosting swirl
     const rings = hb.rings;
-    const minRingIdx = hb.neckIdx >= 0 ? hb.neckIdx + 2 : 1;
-    let seed = 29;
+    let seed = 17;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
     const placed = [];
-    for (let attempt = 0; attempt < 110 && placed.length < 22; attempt++) {
-      const rIdx = Math.min(rings.length - 2, Math.max(minRingIdx, Math.floor(minRingIdx + rand() * (rings.length - minRingIdx - 1))));
+    for (let attempt = 0; attempt < 95 && placed.length < 22; attempt++) {
+      // Pick ring in upper half or sides/back of head (skip very tip R1 and bottom rim R15)
+      const rIdx = Math.floor(1 + rand() * (rings.length - 3));
       const ring = rings[rIdx];
       const yWorld = hb.direction === 'down'
         ? hb.minY + (hb.height - ring.y)
         : hb.minY + ring.y;
 
       const theta = rand() * Math.PI * 2;
-      const x = Math.sin(theta) * (ring.r + 0.72);
-      const z = Math.cos(theta) * (ring.r + 0.72);
+      // Convert theta so angle=0 is +Z (front face)
+      const x = Math.sin(theta) * (ring.r + 0.78);
+      const z = Math.cos(theta) * (ring.r + 0.78);
 
-      // Keep clear of the eye & mouth zone on front lower-mid face, while allowing forehead crown sprinkles!
+      // Avoid front eye/mouth area
       const frontAngle = Math.atan2(x, z);
-      const eyeY = face.eyeWorldY || (hb.minY + hb.height * 0.58);
-      if (Math.abs(frontAngle) < 0.75 && yWorld < eyeY + 8.5) continue;
-      // Avoid ear attachment zones on upper left/right crown
-      if (Math.abs(Math.abs(frontAngle) - Math.PI / 2) < 0.44 && yWorld > hb.maxY - 14.0) continue;
+      if (Math.abs(frontAngle) < 0.78 && yWorld < hb.minY + hb.height * 0.56) continue;
+      // Avoid ear attachment zones on crown
+      if (Math.abs(Math.abs(frontAngle) - Math.PI / 2) < 0.42 && yWorld > hb.minY + hb.height * 0.48 && yWorld < hb.minY + hb.height * 0.78) continue;
 
+      // Minimum spacing between sprinkles
       const candidate = new THREE.Vector3(x, yWorld, z);
-      if (placed.some((p) => p.distanceTo(candidate) < 6.4)) continue;
+      if (placed.some((p) => p.distanceTo(candidate) < 6.8)) continue;
 
       placed.push(candidate);
       const col = sprinkleColors[placed.length % sprinkleColors.length];
       const mesh = new THREE.Mesh(capsuleGeo, materials.getSprinkleMaterial(col));
       mesh.position.copy(candidate);
 
-      const normal = new THREE.Vector3(Math.sin(theta), 0.35, Math.cos(theta)).normalize();
+      // Tangent orientation along the surface
+      const normal = new THREE.Vector3(Math.sin(theta), 0.25, Math.cos(theta)).normalize();
       const randTangent = new THREE.Vector3(Math.cos(theta), (rand() - 0.5) * 1.4, -Math.sin(theta)).normalize();
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), randTangent);
+      const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), randTangent);
+      mesh.quaternion.copy(quat);
+      // Push outward gently along surface normal
       mesh.position.addScaledVector(normal, 0.25);
       mesh.castShadow = true;
 
       detailsGroup.add(mesh);
     }
-  }
-
-  // 4. Embroidered Chest Buttons (e.g. Buzz Lightyear Blue & Red suit buttons)
-  if (options.showButtons && face.chestButtons) {
-    const btnGeo = new THREE.CapsuleGeometry(0.95, 2.8, 6, 8);
-    const blueBtn = new THREE.Mesh(btnGeo, materials.getSprinkleMaterial('#1d4fb8'));
-    blueBtn.position.set(...face.chestButtons.left);
-    blueBtn.castShadow = true;
-    detailsGroup.add(blueBtn);
-
-    const redBtn = new THREE.Mesh(btnGeo, materials.getSprinkleMaterial('#cf2a30'));
-    redBtn.position.set(...face.chestButtons.right);
-    redBtn.castShadow = true;
-    detailsGroup.add(redBtn);
   }
 
   return detailsGroup;
@@ -608,8 +557,7 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     maxGlobalRound = Infinity,
     showEyes = true,
     showCatFace = true,
-    showSprinkles = true,
-    showButtons = false
+    showSprinkles = true
   } = options;
 
   const root = new THREE.Group();
@@ -718,15 +666,14 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     partControllers.push({ inst, group: partGroup });
   }
 
-  // Add Safety Eyes, Cat Face, Buttons & Sprinkles once target part is mostly built
-  const targetPartId = assembled.face?.headBounds?.targetPartId;
+  // Add Safety Eyes, Cat Face & Sprinkles once head is mostly built (or visible in full/exploded)
   let headVisible = false;
   let headStartRound = 0;
   let headTotalRounds = 0;
   let cursor = 0;
   for (const inst of assembled.instances) {
     const rLen = inst.profile.rings.length;
-    if ((targetPartId && inst.part.id === targetPartId) || (!targetPartId && inst.part.role === 'head')) {
+    if (inst.part.role === 'head') {
       headStartRound = cursor;
       headTotalRounds = rLen;
       headVisible = visibleParts[inst.instanceId] !== false && visibleParts[inst.part.id] !== false;
@@ -739,12 +686,10 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
     const details = buildFaceAndSprinkles(assembled, materials, {
       showEyes,
       showCatFace,
-      showSprinkles,
-      showButtons
+      showSprinkles
     });
     if (exploded) {
-      const targetInst = assembled.instances.find((i) => i.part.id === targetPartId);
-      if (targetInst) details.position.set(...targetInst.explodedOffset);
+      details.position.set(0, 22, 0);
     }
     root.add(details);
   }
