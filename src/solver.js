@@ -325,15 +325,15 @@ export function assemblePattern(parsed) {
       if (part.role === 'ear') {
         partDir = 'down'; // open base (R3) at local y=0, tip (R1) at local y=+height pointing up!
         const refRing = headEntry?.profile.rings[7] || headWidestRing;
-        const attachR = (refRing ? refRing.r : 20) * 0.72;
+        const attachR = (refRing ? refRing.r : 20) * 0.84;
         const attachY = headEntry
           ? (headEntry.direction === 'down'
             ? headMinY + (headEntry.profile.height - (headEntry.profile.rings[7]?.y || headEntry.profile.height * 0.48))
             : headMaxY - 8)
           : baseTopY + 35;
 
-        position = [sideSign * attachR, attachY - 2.0, 1.5];
-        rotation = [0.12, 0, -sideSign * 0.44];
+        position = [sideSign * attachR, attachY + 0.5, 1.2];
+        rotation = [0.08, 0, -sideSign * 0.44];
         explodedOffset = [sideSign * 22, 34, 0];
       } else if (part.role === 'arm') {
         partDir = 'down'; // open cuff (R5) at local y=0 anchored to shoulder, closed tip (R1) at +height extending outward!
@@ -347,7 +347,7 @@ export function assemblePattern(parsed) {
         const rBase = baseEntry ? (baseEntry.profile.rings[Math.min(5, baseEntry.profile.rings.length - 1)]?.r || 20) : 18;
         const legRadius = profile.maxRadius;
         position = [sideSign * (rBase * 0.56), legRadius + 0.6, rBase * 0.72];
-        rotation = [Math.PI / 2 - 0.08, 0, -sideSign * 0.36];
+        rotation = [Math.PI / 2 - 0.05, sideSign * 0.35, 0];
         explodedOffset = [sideSign * 22, -10, 26];
       } else {
         const spreadIdx = instances.length;
