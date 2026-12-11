@@ -922,7 +922,7 @@ function initPatternTabs() {
     state.folders = Array.isArray(loaded.folders) && loaded.folders.length > 0
       ? loaded.folders.map((f) => ({ ...f }))
       : DEFAULT_FOLDERS.map((f) => ({ ...f }));
-    state.tabs = loaded.tabs.map((t, idx) => {
+    state.tabs = loaded.tabs.map((t) => {
       const rec = createTabRecord(t);
       Object.assign(rec, t);
       if (!rec.folderId) {
@@ -934,6 +934,9 @@ function initPatternTabs() {
     state.closedBuiltinIds = Array.isArray(loaded.closedBuiltinIds) ? loaded.closedBuiltinIds : [];
     state.activeTabId = loaded.activeTabId || state.tabs[0].id;
     state.activeFolderId = loaded.activeFolderId || 'gabbys-dollhouse';
+    if (state.activeFolderId !== 'all' && !state.folders.some((f) => f.id === state.activeFolderId)) {
+      state.activeFolderId = 'all';
+    }
 
     for (const builtin of BUILTIN_TABS) {
       if (!state.tabs.some((t) => t.id === builtin.id) && !state.closedBuiltinIds.includes(builtin.id)) {
