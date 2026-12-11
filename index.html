@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crochet3D Studio — Amigurumi Pattern Renderer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Studio Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <header class="sidebar-header">
+        <div class="brand-row">
+          <div class="brand-logo" aria-hidden="true">🧶</div>
+          <div>
+            <h1 class="brand-title">Crochet3D Studio</h1>
+            <p class="brand-sub">Stitch-level Amigurumi Modeler</p>
+          </div>
+          <button id="toggleSidebarBtn" class="icon-btn mobile-only" title="Toggle Panel" aria-label="Toggle Panel">✕</button>
+        </div>
+
+        <!-- Specs & Scale Metrics -->
+        <div class="specs-bar">
+          <label class="spec-chip" title="Crochet Hook Size (scales stitch dimensions)">
+            <span class="spec-label">Hook</span>
+            <input type="number" id="hookMmInput" min="1" max="12" step="0.5" value="3.0" />
+            <span class="spec-unit">mm</span>
+          </label>
+          <label class="spec-chip" title="Safety Eye Diameter">
+            <span class="spec-label">Eyes</span>
+            <input type="number" id="eyeMmInput" min="3" max="24" step="0.5" value="8.0" />
+            <span class="spec-unit">mm</span>
+          </label>
+          <div class="spec-stat" id="dimStat" title="Calculated physical dimensions">
+            <span class="spec-label">Size</span>
+            <strong id="sizeReadout">—</strong>
+          </div>
+          <div class="spec-stat" id="stitchStat">
+            <span class="spec-label">Stitches</span>
+            <strong id="stitchReadout">—</strong>
+          </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <nav class="tab-bar" role="tablist">
+          <button class="tab-btn active" data-tab="pattern" role="tab" aria-selected="true">Pattern</button>
+          <button class="tab-btn" data-tab="parts" role="tab" aria-selected="false">Parts & Colors</button>
+          <button class="tab-btn" data-tab="presets" role="tab" aria-selected="false">Presets</button>
+        </nav>
+      </header>
+
+      <!-- Tab 1: Pattern Editor & Round Breakdown -->
+      <section class="tab-panel active" id="tab-pattern">
+        <div class="toolbar-chips" id="quickChips" title="Click to insert crochet notation at cursor">
+          <button class="chip-btn" data-insert="MR, 6 sc">MR</button>
+          <button class="chip-btn" data-insert="sc">sc</button>
+          <button class="chip-btn" data-insert="inc">inc</button>
+          <button class="chip-btn" data-insert="dec">dec</button>
+          <button class="chip-btn" data-insert="hdc">hdc</button>
+          <button class="chip-btn" data-insert="BLO, ">BLO</button>
+          <button class="chip-btn" data-insert="(2 sc, 1 inc) x6">() x6</button>
+          <button class="chip-btn" data-insert=" -> ">-&gt;</button>
+          <button class="chip-btn" data-insert=" [Turquoise]">[Color]</button>
+        </div>
+
+        <div class="editor-wrap">
+          <textarea
+            id="patternEditor"
+            spellcheck="false"
+            aria-label="Crochet Pattern Editor"
+            placeholder="Write or paste a crochet pattern..."
+          ></textarea>
+          <div class="editor-status-bar">
+            <span id="validationBadge" class="status-pill ok">Valid · 0 errors</span>
+            <button id="formatBtn" class="text-btn" title="Copy clean formatted stitch summary">Copy Pattern</button>
+          </div>
+        </div>
+
+        <div class="rounds-section">
+          <div class="section-head">
+            <h2>Round-by-Round Stitch Map</h2>
+            <span class="hint-text">Hover or click a round to highlight</span>
+          </div>
+          <div id="roundsBreakdown" class="rounds-breakdown"></div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Parts, Colors & Details -->
+      <section class="tab-panel" id="tab-parts">
+        <div class="panel-group">
+          <div class="section-head">
+            <h2>Assembled Parts</h2>
+            <button id="resetColorsBtn" class="text-btn">Reset Colors</button>
+          </div>
+          <div id="partsList" class="parts-list"></div>
+        </div>
+
+        <div class="panel-group">
+          <h2>Amigurumi Details</h2>
+          <label class="toggle-row">
+            <span>Glossy Safety Eyes (<span id="eyeLabelMm">8</span>mm)</span>
+            <input type="checkbox" id="toggleEyes" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Embroidered Cat Nose &amp; Smile</span>
+            <input type="checkbox" id="toggleCatFace" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Frosting Sprinkles</span>
+            <input type="checkbox" id="toggleSprinkles" checked />
+          </label>
+        </div>
+      </section>
+
+      <!-- Tab 3: Presets & Syntax Guide -->
+      <section class="tab-panel" id="tab-presets">
+        <div class="panel-group">
+          <h2>Pattern Library</h2>
+          <div id="presetsList" class="presets-list"></div>
+        </div>
+
+        <div class="panel-group syntax-guide">
+          <h2>Supported Pattern Shorthand</h2>
+          <ul>
+            <li><code>Base (Cupcake Liner):</code> starts a part section</li>
+            <li><code>Ears (x2): ...</code> creates mirrored left &amp; right parts</li>
+            <li><code>R1: MR, 6 sc</code> · <code>R3: (1 sc, 1 inc) x6 (18)</code></li>
+            <li><code>R1-5: MR, 6 sc -&gt; 12 -&gt; 18 -&gt; 24 -&gt; 24 sc</code></li>
+            <li><code>R6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia)</code></li>
+            <li><code>MR, 7 sc, 4 more rows of 7 sc</code></li>
+          </ul>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right 3D Viewport -->
+    <main class="viewport-wrap" id="viewportWrap">
+      <canvas id="renderCanvas"></canvas>
+
+      <!-- Mobile open panel button -->
+      <button id="openSidebarBtn" class="floating-pill mobile-open-btn" title="Open Pattern Editor">☰ Pattern</button>
+
+      <!-- Top Floating Controls -->
+      <div class="hud-top">
+        <div class="segmented-control" id="viewModeGroup" role="group" aria-label="3D Render Mode">
+          <button class="seg-btn active" data-mode="stitches">Yarn Stitches</button>
+          <button class="seg-btn" data-mode="smooth">Smooth Plush</button>
+          <button class="seg-btn" data-mode="topology">Stitch Graph</button>
+        </div>
+
+        <div class="hud-actions">
+          <button id="explodeBtn" class="floating-pill" title="Separate parts to inspect construction">Explode</button>
+          <button id="spinBtn" class="floating-pill" title="Auto-rotate 3D model">Auto-Spin</button>
+          <button id="gridBtn" class="floating-pill active" title="Show 1cm reference craft mat">1cm Grid</button>
+          <button id="themeBtn" class="floating-pill" title="Toggle studio backdrop">Dark Studio</button>
+          <button id="snapshotBtn" class="floating-pill primary" title="Download PNG screenshot">PNG</button>
+        </div>
+      </div>
+
+      <!-- Camera Angle Bar -->
+      <div class="hud-camera">
+        <button class="cam-btn" data-cam="threeQuarter">3/4</button>
+        <button class="cam-btn" data-cam="front">Front</button>
+        <button class="cam-btn" data-cam="side">Side</button>
+        <button class="cam-btn" data-cam="top">Top</button>
+      </div>
+
+      <!-- Bottom Crochet Progress Scrubber -->
+      <div class="hud-bottom">
+        <button id="playAnimBtn" class="play-btn" title="Animate round-by-round crochet build">▶</button>
+        <div class="scrubber-wrap">
+          <div class="scrubber-meta">
+            <span id="scrubberLabel">Full Model</span>
+            <span id="scrubberCounter" class="mono"></span>
+          </div>
+          <input type="range" id="roundScrubber" min="1" max="50" value="50" />
+        </div>
+      </div>
+
+      <!-- Toast notification -->
+      <div id="toastMsg" class="toast" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
