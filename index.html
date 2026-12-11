@@ -48,7 +48,8 @@
         <!-- Navigation Tabs -->
         <nav class="tab-bar" role="tablist">
           <button class="tab-btn active" data-tab="pattern" role="tab" aria-selected="true">Pattern</button>
-          <button class="tab-btn" data-tab="parts" role="tab" aria-selected="false">Parts & Colors</button>
+          <button class="tab-btn" data-tab="parts" role="tab" aria-selected="false">Parts</button>
+          <button class="tab-btn" data-tab="photo" role="tab" aria-selected="false">Photo Scan</button>
           <button class="tab-btn" data-tab="presets" role="tab" aria-selected="false">Presets</button>
         </nav>
       </header>
@@ -113,10 +114,61 @@
             <span>Frosting Sprinkles</span>
             <input type="checkbox" id="toggleSprinkles" checked />
           </label>
+          <label class="toggle-row">
+            <span>Embroidered Chest Buttons</span>
+            <input type="checkbox" id="toggleButtons" />
+          </label>
         </div>
       </section>
 
-      <!-- Tab 3: Presets & Syntax Guide -->
+      <!-- Tab 3: Photo Scan -> Crochet Pattern Estimator (Phase 2) -->
+      <section class="tab-panel" id="tab-photo">
+        <div class="panel-group">
+          <div class="section-head">
+            <h2>Photo → Crochet Scan</h2>
+            <span class="preset-badge">Beta</span>
+          </div>
+          <label class="upload-dropzone" id="photoDropzone">
+            <input type="file" id="photoFileInput" accept="image/*" multiple hidden />
+            <span class="upload-icon">📷</span>
+            <strong>Drop 1–4 photos of your plush</strong>
+            <span class="hint-text">Front view + optional side angles</span>
+          </label>
+          <div id="photoThumbs" class="photo-thumbs"></div>
+        </div>
+
+        <div class="panel-group" id="photoAnalyzerBox" style="display:none;">
+          <div class="photo-canvas-wrap">
+            <canvas id="photoPreviewCanvas" width="240" height="240"></canvas>
+          </div>
+
+          <div class="photo-sliders">
+            <label class="slider-row">
+              <span>Hook (mm)</span>
+              <input type="number" id="scanHookMm" min="1.5" max="10" step="0.5" value="5.0" />
+              <span>Height (cm)</span>
+              <input type="number" id="scanHeightCm" min="3" max="30" step="0.5" value="6.5" />
+            </label>
+            <label class="slider-ctrl">
+              <span>Top Crop <b id="valCropTop">22%</b></span>
+              <input type="range" id="cropTopSlider" min="0" max="70" value="22" />
+            </label>
+            <label class="slider-ctrl">
+              <span>Bottom Crop <b id="valCropBot">72%</b></span>
+              <input type="range" id="cropBotSlider" min="25" max="100" value="72" />
+            </label>
+            <label class="slider-ctrl">
+              <span>Bg Sensitivity <b id="valBgTol">36</b></span>
+              <input type="range" id="bgTolSlider" min="15" max="90" value="36" />
+            </label>
+          </div>
+
+          <div id="scanSummary" class="scan-summary"></div>
+          <button id="generateFromPhotoBtn" class="primary-action-btn">Generate Pattern &amp; Render 3D</button>
+        </div>
+      </section>
+
+      <!-- Tab 4: Presets & Syntax Guide -->
       <section class="tab-panel" id="tab-presets">
         <div class="panel-group">
           <h2>Pattern Library</h2>
