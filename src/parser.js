@@ -631,6 +631,7 @@ export function parseCrochetPattern(sourceText) {
 
   const parts = [];
   let activeParts = [];
+  let titleAssigned = false;
 
   const createPart = (rawHeader) => {
     const multMatch = rawHeader.match(/\(\s*[x×]\s*(\d+)\b[^)]*\)|\b[x×]\s*(\d+)\b|\b(\d+)\s*[x×]\b/i);
@@ -747,19 +748,21 @@ export function parseCrochetPattern(sourceText) {
     const beforeColon = colonIdx > 0 ? cleaned.slice(0, colonIdx).trim() : '';
     const hasHeaderBeforeColon = colonIdx > 0 && !ROUND_HEADER_ONLY_RE.test(beforeColon);
 
-    if (parts.length === 0 && activeParts.length === 0 && !looksLikeRound) {
+    if (!titleAssigned && parts.length === 0 && activeParts.length === 0 && !looksLikeRound) {
       if (!hasHeaderBeforeColon) {
         title = cleaned.replace(/\s*\([^)]*mm[^)]*\)/gi, '').trim() || cleaned;
+        titleAssigned = true;
         continue;
       }
       const remainder = cleaned.slice(colonIdx + 1).trim();
-      if (!remainder && (/\b(amigurumi|pattern|crochet|cm|mm)\b/i.test(beforeColon) || lines.slice(idx + 1).some((l) => {
+      if (!remainder && inferPartRole(beforeColon) === 'generic' && (/\b(amigurumi|pattern|crochet|cm|mm)\b/i.test(beforeColon) || lines.slice(idx + 1).some((l) => {
         const nextC = cleanLine(l);
         if (!nextC) return false;
         const cIdx = nextC.indexOf(':');
         return cIdx > 0 && !ROUND_HEADER_ONLY_RE.test(nextC.slice(0, cIdx).trim());
       }))) {
         title = beforeColon.replace(/\s*\([^)]*mm[^)]*\)/gi, '').trim() || beforeColon;
+        titleAssigned = true;
         continue;
       }
     }

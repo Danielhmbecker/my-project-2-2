@@ -5,13 +5,13 @@
 
 export function getStitchDimensions(hookMm = 3.0) {
   const w = hookMm * 1.4; // e.g., 4.2 mm per sc width on a 3.0 mm hook
-  const hSc = w * 1.00;   // tight amigurumi single crochet height (~4.2 mm)
+  const hSc = w * 0.90;   // tight amigurumi single crochet height (~3.78 mm)
   return {
     width: w,
     sc: hSc,
     inc: hSc,
     dec: hSc,
-    hdc: hSc * 1.38,      // ~5.8 mm
+    hdc: hSc * 1.38,
     hdc_inc: hSc * 1.38,
     hdc_dec: hSc * 1.38,
     dc: hSc * 1.90,
@@ -77,14 +77,26 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
   // Ideal radius for round k from stitch circumference: C = n * w
   const idealR = rounds.map((r) => (r.count * dims.width) / (2 * Math.PI));
   const stepL = rounds.map((r) => getRoundHeight(r, dims));
-  const isClosedEnd = rounds[M - 1].count <= 10;
+  const maxRoundCount = Math.max(...rounds.map((rd) => rd.count));
+  const lastCount = rounds[M - 1].count;
+  const hasEndDec = rounds[M - 1].stitches?.some((s) => s.includes('dec'));
+  const isClosedEnd = M >= 3 && lastCount <= 10 && (lastCount < maxRoundCount || hasEndDec);
 
-  // Tiny open cones like 3-round cat ears aren't heavily stuffed; hollow walls stay crisp
-  const localStuffing = bloTurnIdx > 0
+  const isTubularLimb = (part.role === 'limb' || part.role === 'tail' || part.role === 'arm' || part.role === 'leg') && maxRoundCount <= 14;
+  const isCupcakeWall = bloTurnIdx > 0 && part.role === 'base';
+
+  // Calibrate internal fiberfill pressure by part role
+  const localStuffing = isCupcakeWall
     ? 0.05 * stuffing
-    : (M <= 4 && !isClosedEnd)
-      ? 0.12 * stuffing
-      : stuffing;
+    : bloTurnIdx > 0
+      ? 0.65 * stuffing
+      : part.role === 'hood'
+        ? 0.50 * stuffing
+        : (M <= 4 && !isClosedEnd)
+          ? 0.12 * stuffing
+          : isTubularLimb
+            ? 0.32 * stuffing
+            : stuffing;
 
   // Detect intentional waist/pinch rounds (e.g. R6=16 between 24 and 24)
   const isPinch = rounds.map((rd, i) =>
@@ -104,7 +116,7 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
       r[0] = Math.max(minR, idealR[0]);
       y[0] = stepL[0] * 0.45;
     } else if (bloTurnIdx > 0 && i >= bloTurnIdx) {
-      const flare = (i - bloTurnIdx + 1) * dims.width * 0.08;
+      const flare = isCupcakeWall ? (i - bloTurnIdx + 1) * dims.width * 0.08 : 0;
       r[i] = Math.max(minR, idealR[i] + flare);
       const dR = r[i] - r[i - 1];
       y[i] = y[i - 1] + Math.sqrt(Math.max(0.25 * stepL[i] * stepL[i], stepL[i] * stepL[i] - dR * dR));
@@ -116,10 +128,10 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
   let yTop = y[M - 1] + (isClosedEnd && bloTurnIdx < 0 ? stepL[M - 1] * 0.45 : 0);
 
   // Iterative PBD + Stuffing Pressure solver
-  const iterations = 340;
+  const iterations = 260;
   for (let iter = 0; iter < iterations; iter++) {
     // 1. Outward internal fiberfill stuffing pressure along local surface normal
-    const pressure = localStuffing * 0.11 * dims.width;
+    const pressure = localStuffing * 0.085 * dims.width;
     for (let i = 0; i < M; i++) {
       if (bloTurnIdx > 0 && i <= bloTurnIdx) continue;
       if (isPinch[i]) continue;
@@ -133,67 +145,69 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
       const tY = nextY - prevY;
       const tLen = Math.hypot(tR, tY) || 1e-4;
       r[i] += (tY / tLen) * pressure;
-      y[i] += (-tR / tLen) * pressure * 0.82;
+      y[i] += (-tR / tLen) * pressure * 0.55;
     }
-    if (bloTurnIdx < 0) {
-      yBot -= pressure * 0.18;
-      if (isClosedEnd) yTop += pressure * 0.18;
+    if (bloTurnIdx < 0 && !isTubularLimb) {
+      yBot -= pressure * 0.08;
+      if (isClosedEnd) yTop += pressure * 0.08;
     }
 
-    // 2. Nonlinear yarn hoop tension (yields gently up to +14% radial stretch when stuffed, locks tight beyond)
+    // 2. Nonlinear yarn hoop tension (yields gently up to +13% radial stretch when stuffed, locks tight beyond)
     for (let i = 0; i < M; i++) {
       if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
       let target = idealR[i];
-      if (bloTurnIdx > 0 && i >= bloTurnIdx) {
+      if (bloTurnIdx > 0 && i >= bloTurnIdx && isCupcakeWall) {
         target += (i - bloTurnIdx + 1) * dims.width * 0.08;
       }
-      const maxStretch = target * (isPinch[i] ? 1.02 : (1 + 0.14 * localStuffing));
+      const maxStretch = target * (isPinch[i] ? 1.02 : (1 + 0.13 * localStuffing));
       if (r[i] > maxStretch) {
         r[i] = r[i] * 0.35 + maxStretch * 0.65;
       } else if (r[i] < target) {
         r[i] = r[i] * 0.65 + target * 0.35;
       } else {
-        const holdK = isPinch[i] ? 0.50 : (0.14 - 0.08 * localStuffing);
+        const holdK = isPinch[i] ? 0.50 : (0.16 - 0.09 * localStuffing);
         r[i] = r[i] * (1 - holdK) + target * holdK;
       }
       r[i] = Math.max(minR, r[i]);
     }
 
-    // 3. Meridian stitch height projection (preserving true row heights L_k)
+    // 3. Meridian stitch height projection with multi-pass convergence (preserving true row heights L_k)
     const capSlack = 1 + 0.06 * localStuffing;
-    if (!(bloTurnIdx > 0)) {
-      const dR = r[0];
-      const dY = y[0] - yBot;
-      const dist = Math.hypot(dR, dY) || 1e-4;
-      const goal = Math.max(stepL[0] * 0.88, Math.min(stepL[0] * capSlack, dist));
-      const diff = (dist - goal) / dist;
-      r[0] -= dR * diff * 0.45;
-      y[0] -= dY * diff * 0.45;
-      yBot += dY * diff * 0.45;
-    }
-    for (let i = 1; i < M; i++) {
-      if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
-      const dR = r[i] - r[i - 1];
-      const dY = y[i] - y[i - 1];
-      const dist = Math.hypot(dR, dY) || 1e-4;
-      const goal = Math.max(stepL[i] * 0.88, Math.min(stepL[i] * capSlack, dist));
-      const diff = (dist - goal) / dist;
-      if (!(bloTurnIdx > 0 && i === bloTurnIdx)) {
-        r[i - 1] += dR * diff * 0.45;
-        y[i - 1] += dY * diff * 0.45;
+    for (let pass = 0; pass < 4; pass++) {
+      if (!(bloTurnIdx > 0)) {
+        const dR = r[0];
+        const dY = y[0] - yBot;
+        const dist = Math.hypot(dR, dY) || 1e-4;
+        const goal = Math.max(stepL[0] * 0.85, Math.min(stepL[0] * capSlack, dist));
+        const diff = (dist - goal) / dist;
+        r[0] -= dR * diff * 0.45;
+        y[0] -= dY * diff * 0.45;
+        yBot += dY * diff * 0.45;
       }
-      r[i] -= dR * diff * 0.45;
-      y[i] -= dY * diff * 0.45;
-    }
-    if (isClosedEnd && bloTurnIdx < 0) {
-      const dR = -r[M - 1];
-      const dY = yTop - y[M - 1];
-      const dist = Math.hypot(dR, dY) || 1e-4;
-      const goal = Math.max(stepL[M - 1] * 0.88, Math.min(stepL[M - 1] * capSlack, dist));
-      const diff = (dist - goal) / dist;
-      r[M - 1] += dR * diff * 0.45;
-      y[M - 1] += dY * diff * 0.45;
-      yTop -= dY * diff * 0.45;
+      for (let i = 1; i < M; i++) {
+        if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
+        const dR = r[i] - r[i - 1];
+        const dY = y[i] - y[i - 1];
+        const dist = Math.hypot(dR, dY) || 1e-4;
+        const goal = Math.max(stepL[i] * 0.85, Math.min(stepL[i] * capSlack, dist));
+        const diff = (dist - goal) / dist;
+        if (!(bloTurnIdx > 0 && i === bloTurnIdx)) {
+          r[i - 1] += dR * diff * 0.45;
+          y[i - 1] += dY * diff * 0.45;
+        }
+        r[i] -= dR * diff * 0.45;
+        y[i] -= dY * diff * 0.45;
+      }
+      if (isClosedEnd && bloTurnIdx < 0) {
+        const dR = -r[M - 1];
+        const dY = yTop - y[M - 1];
+        const dist = Math.hypot(dR, dY) || 1e-4;
+        const goal = Math.max(stepL[M - 1] * 0.85, Math.min(stepL[M - 1] * capSlack, dist));
+        const diff = (dist - goal) / dist;
+        r[M - 1] += dR * diff * 0.45;
+        y[M - 1] += dY * diff * 0.45;
+        yTop -= dY * diff * 0.45;
+      }
     }
 
     // 4. Smooth bending energy (disabled across BLO turns and intentional pinches)
