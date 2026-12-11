@@ -381,9 +381,9 @@ function computeStitchPlacements(profile, direction, overrideHex = null) {
 /**
  * Build Topology Graph geometry (nodes + parent-child stitch edges, inspired by CrochetPARADE).
  */
-function buildTopologyGraphGroup(inst, maxRoundCount) {
+function buildTopologyGraphGroup(profile, direction, maxRoundCount) {
   const group = new THREE.Group();
-  const rings = inst.profile.rings;
+  const rings = profile.rings;
   const visibleCount = Math.min(rings.length, maxRoundCount);
   if (visibleCount === 0) return group;
 
@@ -405,7 +405,8 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
   let prevNodes = [];
   for (let k = 0; k < visibleCount; k++) {
     const ring = rings[k];
-    const ry = getLocalRingRY(ring, inst.profile, inst.direction);
+    const ry = getLocalRingRY(ring, profile, direction);
+    const ringFrac = rings.length > 1 ? k / (rings.length - 1) : 0;
     const stitches = ring.round.stitches;
     const N = stitches.length;
     const baseAngle = (k * 0.41) % (Math.PI * 2);
@@ -413,7 +414,8 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
     const curNodes = [];
     for (let j = 0; j < N; j++) {
       const theta = baseAngle + ((j + 0.5) / N) * Math.PI * 2;
-      const p = new THREE.Vector3(Math.cos(theta) * ry.r, ry.y, Math.sin(theta) * ry.r);
+      const ev = evalRingPoint(ry.r, ry.y, ry.ox, ry.oz, theta, profile, ringFrac);
+      const p = new THREE.Vector3(ev.x, ev.y, ev.z);
       const st = stitches[j];
       const key = st.includes('inc') ? 'inc' : st.includes('dec') ? 'dec' : st.startsWith('hdc') ? 'hdc' : st.startsWith('dc') ? 'dc' : 'sc';
       const col = ring.round.loopMode === 'BLO' ? typeColors.flo : typeColors[key];
@@ -422,7 +424,6 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
       nodePositions.push(p);
       nodeColors.push(col);
 
-      // Horizontal ring edge to previous stitch in same round
       if (j > 0) {
         edgePositions.push(curNodes[j - 1], p);
         edgeColors.push(col, col);
@@ -432,7 +433,6 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
         edgeColors.push(col, col);
       }
 
-      // Vertical parent edge to previous round
       if (prevNodes.length > 0) {
         const pIdx = Math.floor((j * prevNodes.length) / N) % prevNodes.length;
         const parent = prevNodes[pIdx];
@@ -443,7 +443,6 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
     prevNodes = curNodes;
   }
 
-  // Instanced stitch nodes
   const nodeMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.1 });
   const nodeMesh = new THREE.InstancedMesh(nodeGeo, nodeMat, nodePositions.length);
   const dummy = new THREE.Matrix4();
@@ -456,7 +455,6 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
   if (nodeMesh.instanceColor) nodeMesh.instanceColor.needsUpdate = true;
   group.add(nodeMesh);
 
-  // Line segments for topological connections
   const linePosArr = new Float32Array(edgePositions.length * 3);
   const lineColArr = new Float32Array(edgeColors.length * 3);
   for (let i = 0; i < edgePositions.length; i++) {
@@ -477,18 +475,179 @@ function buildTopologyGraphGroup(inst, maxRoundCount) {
 }
 
 /**
- * Build 8mm Safety Eyes, Kawaii Cat Nose/:3 Mouth/Cheeks, and Frosting Sprinkles for the model.
+ * Build scalloped yarn chain-arch dress trim (e.g. Leaf Green "(ch 3, skip 1, sl st in next) repeat around").
+ */
+function buildScallopTrimGroup(inst, viewMode, materials, overrideHex, isPartHighlighted) {
+  const group = new THREE.Group();
+  const ring = inst.profile.rings[0];
+  if (!ring) return group;
+
+  const rBase = ring.r;
+  const dims = inst.profile.dims;
+  const scallopCount = inst.part.scallopMeta?.count || 11;
+  const chainLen = inst.part.scallopMeta?.chainLen || 3;
+  const archOut = dims.sc * (0.42 + chainLen * 0.14);
+  const archDrop = dims.sc * 0.72;
+  const tubeR = dims.yarnRadius * 1.15;
+
+  const baseHex = overrideHex || ring.round.color.hex;
+  const mat = materials.getYarnMaterial(baseHex, isPartHighlighted);
+
+  const petalGeos = [];
+  const topoPts = [];
+  for (let i = 0; i < scallopCount; i++) {
+    const a0 = (i / scallopCount) * Math.PI * 2;
+    const a1 = ((i + 1) / scallopCount) * Math.PI * 2;
+    const aMid = 0.5 * (a0 + a1);
+    const aQ1 = THREE.MathUtils.lerp(a0, aMid, 0.55);
+    const aQ3 = THREE.MathUtils.lerp(aMid, a1, 0.45);
+
+    const pts = [
+      [Math.cos(a0) * (rBase - 0.3), 0.35, Math.sin(a0) * (rBase - 0.3)],
+      [Math.cos(aQ1) * (rBase + archOut * 0.65), -archDrop * 0.48, Math.sin(aQ1) * (rBase + archOut * 0.65)],
+      [Math.cos(aMid) * (rBase + archOut), -archDrop, Math.sin(aMid) * (rBase + archOut)],
+      [Math.cos(aQ3) * (rBase + archOut * 0.65), -archDrop * 0.48, Math.sin(aQ3) * (rBase + archOut * 0.65)],
+      [Math.cos(a1) * (rBase - 0.3), 0.35, Math.sin(a1) * (rBase - 0.3)]
+    ];
+
+    if (viewMode === 'topology') {
+      for (let p = 0; p < pts.length - 1; p++) {
+        topoPts.push(new THREE.Vector3(...pts[p]), new THREE.Vector3(...pts[p + 1]));
+      }
+    } else {
+      // Main scalloped chain loop + plump leaf-tip infill cord
+      petalGeos.push(createStrandTube(pts, tubeR, 12, 6));
+      petalGeos.push(createStrandTube([
+        [Math.cos(aQ1) * (rBase + archOut * 0.2), -archDrop * 0.15, Math.sin(aQ1) * (rBase + archOut * 0.2)],
+        [Math.cos(aMid) * (rBase + archOut * 0.62), -archDrop * 0.62, Math.sin(aMid) * (rBase + archOut * 0.62)],
+        [Math.cos(aQ3) * (rBase + archOut * 0.2), -archDrop * 0.15, Math.sin(aQ3) * (rBase + archOut * 0.2)]
+      ], tubeR * 0.85, 8, 5));
+    }
+  }
+
+  if (viewMode === 'topology') {
+    const posArr = new Float32Array(topoPts.length * 3);
+    for (let i = 0; i < topoPts.length; i++) {
+      posArr[i * 3] = topoPts[i].x;
+      posArr[i * 3 + 1] = topoPts[i].y;
+      posArr[i * 3 + 2] = topoPts[i].z;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    group.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#63b357' })));
+  } else if (petalGeos.length > 0) {
+    const merged = mergeGeometriesSimple(petalGeos);
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+
+  return group;
+}
+
+/**
+ * Populate a Three.js Group with stitches, smooth plush, or topology graph for a single profile.
+ */
+function populateProfileVisuals(
+  targetGroup,
+  profile,
+  direction,
+  visibleRounds,
+  viewMode,
+  materials,
+  stitchTemplates,
+  overrideHex,
+  isPartHighlighted,
+  highlightRoundNum
+) {
+  if (visibleRounds <= 0 || profile.rings.length === 0) return;
+
+  if (viewMode === 'stitches') {
+    const coreGeo = buildPartSurfaceGeometry(profile, direction, visibleRounds, -0.55, 0.72, 40, overrideHex);
+    if (coreGeo) {
+      const coreMesh = new THREE.Mesh(coreGeo, materials.coreMaterial);
+      coreMesh.castShadow = true;
+      coreMesh.receiveShadow = true;
+      targetGroup.add(coreMesh);
+    }
+
+    const { placements, floPlacements } = computeStitchPlacements(profile, direction, overrideHex);
+    const visiblePlacements = placements.filter((p) => p.roundIndex < visibleRounds);
+
+    const byType = { sc: [], hdc: [], inc: [], dec: [] };
+    for (const p of visiblePlacements) {
+      byType[p.templateType].push(p);
+    }
+
+    const stitchBaseMat = materials.getYarnMaterial('#ffffff', false);
+    for (const [typeKey, list] of Object.entries(byType)) {
+      if (list.length === 0) continue;
+      const mesh = new THREE.InstancedMesh(stitchTemplates[typeKey], stitchBaseMat, list.length);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        mesh.setMatrixAt(i, item.matrix);
+        const col = item.color.clone();
+        if (isPartHighlighted && (highlightRoundNum === null || item.roundNum === highlightRoundNum)) {
+          col.lerp(new THREE.Color('#fff5cc'), 0.42);
+        } else if (highlightRoundNum !== null && isPartHighlighted && item.roundNum !== highlightRoundNum) {
+          col.multiplyScalar(0.65);
+        }
+        mesh.setColorAt(i, col);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      targetGroup.add(mesh);
+    }
+
+    const visibleFlo = floPlacements.filter((f) => f.roundIndex < visibleRounds);
+    if (visibleFlo.length > 0) {
+      const floMesh = new THREE.InstancedMesh(stitchTemplates.flo, stitchBaseMat, visibleFlo.length);
+      floMesh.castShadow = true;
+      for (let i = 0; i < visibleFlo.length; i++) {
+        floMesh.setMatrixAt(i, visibleFlo[i].matrix);
+        floMesh.setColorAt(i, visibleFlo[i].color);
+      }
+      floMesh.instanceMatrix.needsUpdate = true;
+      if (floMesh.instanceColor) floMesh.instanceColor.needsUpdate = true;
+      targetGroup.add(floMesh);
+    }
+  } else if (viewMode === 'smooth') {
+    const smoothGeo = buildPartSurfaceGeometry(profile, direction, visibleRounds, 0.35, 1.0, 56, overrideHex);
+    if (smoothGeo) {
+      const mesh = new THREE.Mesh(smoothGeo, materials.smoothMeshMaterial);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      targetGroup.add(mesh);
+    }
+  } else if (viewMode === 'topology') {
+    const ghostGeo = buildPartSurfaceGeometry(profile, direction, visibleRounds, -0.2, 0.9, 36, overrideHex);
+    if (ghostGeo) {
+      const ghostMesh = new THREE.Mesh(ghostGeo, materials.topoSurfaceMaterial);
+      targetGroup.add(ghostMesh);
+    }
+    targetGroup.add(buildTopologyGraphGroup(profile, direction, visibleRounds));
+  }
+}
+
+/**
+ * Build 8mm Safety Eyes (with optional white conjunctiva & eyelashes), Kawaii Cat Nose/:3 Mouth/Cheeks, and Frosting Sprinkles.
  */
 function buildFaceAndSprinkles(assembled, materials, options) {
   const detailsGroup = new THREE.Group();
   const face = assembled.face;
   if (!face) return detailsGroup;
 
-  // 1. 8mm Glossy Safety Eyes
+  // 1. Glossy Safety Eyes + Optional White Thread Conjunctiva & Long Eyelashes
   if (options.showEyes !== false) {
     const eyeRadius = (assembled.eyeMm || 8.0) * 0.5;
     const eyeGeo = new THREE.SphereGeometry(eyeRadius, 28, 22);
     const glintGeo = new THREE.SphereGeometry(eyeRadius * 0.20, 12, 10);
+    const whiteThreadMat = materials.getYarnMaterial('#faf7f2');
+    const lashThreadMat = materials.getYarnMaterial('#241c1a');
 
     for (const [eyePos, sign] of [[face.eyeL, -1], [face.eyeR, 1]]) {
       const eyeHolder = new THREE.Group();
@@ -500,11 +659,52 @@ function buildFaceAndSprinkles(assembled, materials, options) {
       eyeMesh.castShadow = true;
       eyeHolder.add(eyeMesh);
 
-      // Tiny crisp kawaii catchlight dot (helps eyes sparkle gently from every angle)
+      // Tiny crisp kawaii catchlight dot
       const glintMain = new THREE.Mesh(glintGeo, materials.eyeSpecularMaterial);
       glintMain.position.set(-eyeRadius * 0.28 * sign * -1, eyeRadius * 0.28, eyeRadius * 0.64);
       glintMain.scale.set(1, 1, 0.45);
       eyeHolder.add(glintMain);
+
+      // White thread conjunctiva arc hugging the outer-lower side of each eye
+      // Note: inside eyeHolder (looking outward along +Z), local -X is outward for Left eye (sign=-1) and +X is outward for Right eye (sign=+1)
+      if (face.hasConjunctiva) {
+        const conjR = eyeRadius * 1.03;
+        const conjPts = [];
+        for (let step = 0; step <= 6; step++) {
+          const ang = THREE.MathUtils.lerp(-0.95, 0.42, step / 6);
+          conjPts.push([
+            sign * Math.cos(ang) * conjR,
+            Math.sin(ang) * conjR,
+            eyeRadius * 0.26
+          ]);
+        }
+        const conjMesh = new THREE.Mesh(createStrandTube(conjPts, eyeRadius * 0.145, 12, 6), whiteThreadMat);
+        eyeHolder.add(conjMesh);
+      }
+
+      // Long embroidered eyelashes fanning gently outward from upper-outer rim
+      if (face.hasEyelashes) {
+        const rE = eyeRadius * 1.02;
+        const lashSpecs = [
+          { a0: 0.72, len: 0.72, lift: 0.48 },
+          { a0: 0.44, len: 0.84, lift: 0.34 },
+          { a0: 0.16, len: 0.62, lift: 0.14 }
+        ];
+        for (const sp of lashSpecs) {
+          const x0 = sign * Math.cos(sp.a0) * rE;
+          const y0 = Math.sin(sp.a0) * rE;
+          const x1 = x0 + sign * eyeRadius * sp.len * 0.55;
+          const y1 = y0 + eyeRadius * sp.lift * 0.52;
+          const x2 = x0 + sign * eyeRadius * sp.len;
+          const y2 = y0 + eyeRadius * sp.lift;
+          const lashGeo = createStrandTube([
+            [x0, y0, eyeRadius * 0.28],
+            [x1, y1, eyeRadius * 0.22],
+            [x2, y2, eyeRadius * 0.05]
+          ], eyeRadius * 0.085, 8, 5);
+          eyeHolder.add(new THREE.Mesh(lashGeo, lashThreadMat));
+        }
+      }
 
       detailsGroup.add(eyeHolder);
     }
@@ -512,7 +712,6 @@ function buildFaceAndSprinkles(assembled, materials, options) {
 
   // 2. Kawaii Cat Nose, :3 Mouth & Blush Cheeks
   if (options.showCatFace) {
-    // Embroidered nose (pastel aqua for DJ Music, pink for Pastelillo/default)
     const noseMat = materials.getYarnMaterial(face.noseColor || '#ee789c');
     const noseGeo = new THREE.SphereGeometry(1.75, 16, 12);
     const nose = new THREE.Mesh(noseGeo, noseMat);
@@ -520,7 +719,6 @@ function buildFaceAndSprinkles(assembled, materials, options) {
     nose.scale.set(1.25, 0.85, 0.65);
     detailsGroup.add(nose);
 
-    // Embroidered :3 cat smile in warm dark espresso yarn
     const threadMat = materials.getYarnMaterial('#3a2a28');
     const mx = face.mouthPos[0];
     const my = face.mouthPos[1];
@@ -542,7 +740,6 @@ function buildFaceAndSprinkles(assembled, materials, options) {
     detailsGroup.add(new THREE.Mesh(leftSmile, threadMat));
     detailsGroup.add(new THREE.Mesh(rightSmile, threadMat));
 
-    // Soft pastel blush cheeks
     const cheekGeo = new THREE.SphereGeometry(2.4, 14, 10);
     for (const pos of [face.cheekL, face.cheekR]) {
       const cheek = new THREE.Mesh(cheekGeo, materials.blushMaterial);
@@ -559,7 +756,6 @@ function buildFaceAndSprinkles(assembled, materials, options) {
     const sprinkleColors = ['#2bb5b0', '#b695df', '#db3c89', '#f5cb5c', '#f08a4b'];
     const capsuleGeo = new THREE.CapsuleGeometry(0.68, 2.35, 5, 8);
 
-    // Deterministic seeded sprinkle candidates across upper dome & frosting swirl
     const rings = hb.rings;
     let seed = 17;
     const rand = () => {
@@ -569,7 +765,6 @@ function buildFaceAndSprinkles(assembled, materials, options) {
 
     const placed = [];
     for (let attempt = 0; attempt < 95 && placed.length < 22; attempt++) {
-      // Pick ring in upper half or sides/back of head (skip very tip R1 and bottom rim R15)
       const rIdx = Math.floor(1 + rand() * (rings.length - 3));
       const ring = rings[rIdx];
       const yWorld = hb.direction === 'down'
@@ -577,17 +772,13 @@ function buildFaceAndSprinkles(assembled, materials, options) {
         : hb.minY + ring.y;
 
       const theta = rand() * Math.PI * 2;
-      // Convert theta so angle=0 is +Z (front face)
       const x = Math.sin(theta) * (ring.r + 0.78);
       const z = Math.cos(theta) * (ring.r + 0.78);
 
-      // Avoid front eye/mouth area
       const frontAngle = Math.atan2(x, z);
       if (Math.abs(frontAngle) < 0.78 && yWorld < hb.minY + hb.height * 0.56) continue;
-      // Avoid ear attachment zones on crown
       if (Math.abs(Math.abs(frontAngle) - Math.PI / 2) < 0.42 && yWorld > hb.minY + hb.height * 0.48 && yWorld < hb.minY + hb.height * 0.78) continue;
 
-      // Minimum spacing between sprinkles
       const candidate = new THREE.Vector3(x, yWorld, z);
       if (placed.some((p) => p.distanceTo(candidate) < 6.8)) continue;
 
@@ -596,12 +787,10 @@ function buildFaceAndSprinkles(assembled, materials, options) {
       const mesh = new THREE.Mesh(capsuleGeo, materials.getSprinkleMaterial(col));
       mesh.position.copy(candidate);
 
-      // Tangent orientation along the surface
       const normal = new THREE.Vector3(Math.sin(theta), 0.25, Math.cos(theta)).normalize();
       const randTangent = new THREE.Vector3(Math.cos(theta), (rand() - 0.5) * 1.4, -Math.sin(theta)).normalize();
       const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), randTangent);
       mesh.quaternion.copy(quat);
-      // Push outward gently along surface normal
       mesh.position.addScaledVector(normal, 0.25);
       mesh.castShadow = true;
 
@@ -610,6 +799,61 @@ function buildFaceAndSprinkles(assembled, materials, options) {
   }
 
   return detailsGroup;
+}
+
+/**
+ * Build 3D crocheted 5-petal yarn flowers sewn to head crown & chest from Assembly & Details.
+ */
+function buildFlowersGroup(flowers, materials, exploded) {
+  const group = new THREE.Group();
+  if (!flowers || flowers.length === 0) return group;
+
+  for (const fl of flowers) {
+    const holder = new THREE.Group();
+    const s = fl.scale || 1.0;
+    const ex = exploded && fl.explodedOffset ? fl.explodedOffset : [0, 0, 0];
+    holder.position.set(fl.position[0] + ex[0], fl.position[1] + ex[1], fl.position[2] + ex[2]);
+
+    const up = new THREE.Vector3(0, 0, 1);
+    const norm = new THREE.Vector3(fl.normal[0], fl.normal[1], fl.normal[2]).normalize();
+    holder.quaternion.setFromUnitVectors(up, norm);
+
+    const petalMat = materials.getYarnMaterial(fl.color.hex);
+    const isWhite = fl.color.name.toLowerCase().includes('white');
+    const centerHex = isWhite ? '#f6cf4c' : '#e21f7b';
+    const centerMat = materials.getYarnMaterial(centerHex);
+
+    const petalGeos = [];
+    const numPetals = 5;
+    for (let p = 0; p < numPetals; p++) {
+      const ang = (p / numPetals) * Math.PI * 2;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const px = -sa, py = ca;
+      const rOuter = 4.0 * s;
+      const rSide = 1.55 * s;
+      petalGeos.push(createStrandTube([
+        [ca * 0.7 * s, sa * 0.7 * s, 0.2 * s],
+        [ca * rOuter * 0.68 + px * rSide, sa * rOuter * 0.68 + py * rSide, 0.75 * s],
+        [ca * rOuter, sa * rOuter, 0.55 * s],
+        [ca * rOuter * 0.68 - px * rSide, sa * rOuter * 0.68 - py * rSide, 0.75 * s],
+        [ca * 0.7 * s, sa * 0.7 * s, 0.2 * s]
+      ], 0.92 * s, 10, 6));
+    }
+    const petalsMesh = new THREE.Mesh(mergeGeometriesSimple(petalGeos), petalMat);
+    petalsMesh.castShadow = true;
+    petalsMesh.receiveShadow = true;
+    holder.add(petalsMesh);
+
+    const centerMesh = new THREE.Mesh(new THREE.SphereGeometry(1.45 * s, 14, 12), centerMat);
+    centerMesh.position.set(0, 0, 0.75 * s);
+    centerMesh.scale.set(1, 1, 0.65);
+    centerMesh.castShadow = true;
+    holder.add(centerMesh);
+
+    group.add(holder);
+  }
+
+  return group;
 }
 
 /**
@@ -659,76 +903,62 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
 
     const isPartHighlighted = highlightPartId === inst.part.id;
 
-    if (viewMode === 'stitches') {
-      // 1. Cozy inner yarn-core backing mesh (recessed slightly inside stitch relief)
-      const coreGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, -0.55, 0.72, 40, overrideHex);
-      if (coreGeo) {
-        const coreMesh = new THREE.Mesh(coreGeo, materials.coreMaterial);
-        coreMesh.castShadow = true;
-        coreMesh.receiveShadow = true;
-        partGroup.add(coreMesh);
-      }
+    if (inst.part.isScallop) {
+      partGroup.add(buildScallopTrimGroup(inst, viewMode, materials, overrideHex, isPartHighlighted));
+    } else if (inst.profile.bilobed) {
+      const bi = inst.profile.bilobed;
+      const lobeVis = Math.min(bi.joinIdx, partVisibleRounds);
+      const baseVis = Math.max(0, partVisibleRounds - bi.joinIdx);
 
-      // 2. Individual 3D procedural crochet stitches grouped by template type via InstancedMesh
-      const { placements, floPlacements } = computeStitchPlacements(inst, overrideHex);
-      const visiblePlacements = placements.filter((p) => p.roundIndex < partVisibleRounds);
-
-      const byType = { sc: [], hdc: [], inc: [], dec: [] };
-      for (const p of visiblePlacements) {
-        byType[p.templateType].push(p);
-      }
-
-      const stitchBaseMat = materials.getYarnMaterial('#ffffff', false);
-      for (const [typeKey, list] of Object.entries(byType)) {
-        if (list.length === 0) continue;
-        const mesh = new THREE.InstancedMesh(stitchTemplates[typeKey], stitchBaseMat, list.length);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-
-        for (let i = 0; i < list.length; i++) {
-          const item = list[i];
-          mesh.setMatrixAt(i, item.matrix);
-          const col = item.color.clone();
-          if (isPartHighlighted && (highlightRoundNum === null || item.roundNum === highlightRoundNum)) {
-            col.lerp(new THREE.Color('#fff5cc'), 0.42);
-          } else if (highlightRoundNum !== null && isPartHighlighted && item.roundNum !== highlightRoundNum) {
-            col.multiplyScalar(0.65);
-          }
-          mesh.setColorAt(i, col);
+      // Two rounded wing lobes at y = baseHeight (R1..R4), joining seamlessly into R5 Union Round!
+      if (lobeVis > 0) {
+        for (const sideX of [-bi.lobeOffsetX, bi.lobeOffsetX]) {
+          const lobeGroup = new THREE.Group();
+          lobeGroup.position.set(sideX, bi.baseHeight - 0.5, 0);
+          populateProfileVisuals(
+            lobeGroup,
+            bi.lobeProfile,
+            'down',
+            lobeVis,
+            viewMode,
+            materials,
+            stitchTemplates,
+            overrideHex,
+            isPartHighlighted,
+            highlightRoundNum
+          );
+          partGroup.add(lobeGroup);
         }
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        partGroup.add(mesh);
       }
 
-      // 3. Exposed front-loop ridges for BLO rounds
-      const visibleFlo = floPlacements.filter((f) => f.roundIndex < partVisibleRounds);
-      if (visibleFlo.length > 0) {
-        const floMesh = new THREE.InstancedMesh(stitchTemplates.flo, stitchBaseMat, visibleFlo.length);
-        floMesh.castShadow = true;
-        for (let i = 0; i < visibleFlo.length; i++) {
-          floMesh.setMatrixAt(i, visibleFlo[i].matrix);
-          floMesh.setColorAt(i, visibleFlo[i].color);
-        }
-        floMesh.instanceMatrix.needsUpdate = true;
-        if (floMesh.instanceColor) floMesh.instanceColor.needsUpdate = true;
-        partGroup.add(floMesh);
+      // Joined base tapering from Union Round R5 down to flat seam R8 at local y = 0
+      if (baseVis > 0) {
+        populateProfileVisuals(
+          partGroup,
+          bi.baseProfile,
+          'down',
+          baseVis,
+          viewMode,
+          materials,
+          stitchTemplates,
+          overrideHex,
+          isPartHighlighted,
+          highlightRoundNum
+        );
       }
-    } else if (viewMode === 'smooth') {
-      const smoothGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, 0.35, 1.0, 56, overrideHex);
-      if (smoothGeo) {
-        const mesh = new THREE.Mesh(smoothGeo, materials.smoothMeshMaterial);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        partGroup.add(mesh);
-      }
-    } else if (viewMode === 'topology') {
-      const ghostGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, -0.2, 0.9, 36, overrideHex);
-      if (ghostGeo) {
-        const ghostMesh = new THREE.Mesh(ghostGeo, materials.topoSurfaceMaterial);
-        partGroup.add(ghostMesh);
-      }
-      partGroup.add(buildTopologyGraphGroup(inst, partVisibleRounds));
+    } else {
+      populateProfileVisuals(
+        partGroup,
+        inst.profile,
+        inst.direction,
+        partVisibleRounds,
+        viewMode,
+        materials,
+        stitchTemplates,
+        overrideHex,
+        isPartHighlighted,
+        highlightRoundNum
+      );
     }
 
     root.add(partGroup);
@@ -761,6 +991,11 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
       details.position.set(0, 22, 0);
     }
     root.add(details);
+  }
+
+  // Add crocheted flowers from Assembly & Details once full model (or head/body) is built
+  if (assembled.flowers && assembled.flowers.length > 0 && maxGlobalRound >= runningRoundCounter * 0.8) {
+    root.add(buildFlowersGroup(assembled.flowers, materials, exploded));
   }
 
   return { root, partControllers, totalRounds: runningRoundCounter };

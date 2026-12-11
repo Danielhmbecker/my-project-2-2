@@ -86,6 +86,89 @@ Limbs (x4) & Tail (x1):
 
 • MR, 8sc. Work 7 rounds for limbs, 8 rounds for tail with color changes (24:16–30:55).`;
 
+const ADAGATINA_PATTERN = `Adagatina Amigurumi (2.5mm hook, 8mm eyes, 11 cm):
+
+Head (x1, Tender Pink):
+
+• R1: MR, 6 sc (6)
+• R2: 6 inc (12)
+• R3: (1 sc, inc) x6 (18)
+• R4: (2 sc, inc) x6 (24)
+• R5: (3 sc, inc) x6 (30)
+• R6: (4 sc, inc) x6 (36)
+• R7–R12: 36 sc (36)
+• R13: (4 sc, dec) x6 (30)
+• R14: (3 sc, dec) x6 (24)
+• R15: (2 sc, dec) x6 (18)
+
+Legs (x2, Tender Pink):
+
+• R1: MR, 9 sc (9)
+• R2–R4: 9 sc (9)
+
+Body (x1, Tender Pink transitioning to Leaf Green):
+
+• R5 (Union Round): 1 ch, 9 sc (leg 1) + 2 inc (front loops of ch), 9 sc (leg 2) + 2 inc (back loops of ch) (22)
+• R6–R7: 22 sc (22)
+• R8–R9: BLO, 22 sc [Leaf Green] (22)
+• R10: (9 sc, dec) x2 (20)
+• R11: 20 sc (20)
+• R12: (8 sc, dec) x2 (18)
+• R13: 18 sc (18)
+
+Skirt (x1, Medium Yellow):
+
+• R1: FLO (from R8 of body), (1 sc, inc) around (33)
+• R2–R3: 33 sc (33)
+
+Dress Details (x1, Leaf Green):
+
+• R1: Work in remaining front loops from R9 of body: (ch 3, skip 1, sl st in next) repeat around.
+
+Arms (x2, Tender Pink):
+
+• R1: MR, 7 sc (7)
+• R2–R7: 7 sc (7)
+
+Ears (x2, Tender Pink):
+
+• R1: MR, 4 sc (4)
+• R2: (1 sc, inc) x2 (6)
+• R3: (1 sc, inc) x3 (9)
+• R4: (2 sc, inc) x3 (12)
+
+Antennae/Tail Cords (x3, Leaf Green or Tender Pink):
+
+• R1: ch 6 (for antennae) or ch 12 (for tail), work back with sl st, repeat in 4 rows, join into cord shape.
+
+Wings (x2, White):
+
+• R1: MR, 5 sc (5)
+• R2: 5 inc (10)
+• R3–R4: 10 sc (10)
+• [Repeat for second piece to join]
+• Union Round: 20 sc (20)
+• R6: (3 sc, dec) x4 (16)
+• R7: (2 sc, dec) x4 (12)
+• R8: (1 sc, dec) x4, finish with flat closure.
+
+Capullo Tail Tip (x1, Mexican Pink):
+
+• R1: MR, 5 sc (5)
+• R2: 5 inc (10)
+• R3–R4: 10 sc (10)
+• R5: 5 dec (5)
+
+Assembly & Details:
+
+• Safety eyes: Placed between R9 and R10 of the head, with 6 stitches of separation.
+• Nose: Embroidered with Mexican Pink thread one row below eyes.
+• Eyes: Detail added with white thread to mark the conjunctiva and long eyelashes.
+• Ears: Sewn to the top of the head at row 3 from the magic ring, positioned parallel to the eyes.
+• Flowers: Three sewn to the top of the head (one white, two yellow) and one yellow flower sewn to the chest.
+• Wings: Sewn to the back of the body.
+• Tail: Sewn to the back bottom of the body with the capullo tip attached.`;
+
 const STORAGE_KEY = 'crochet3d_studio_v2';
 const LEGACY_STORAGE_KEY = 'crochet3d_pattern_tabs_v1';
 
@@ -95,7 +178,8 @@ const DEFAULT_FOLDERS = [
 
 const BUILTIN_TABS = [
   { id: 'pastelillo', name: 'Pastelillo', folderId: 'gabbys-dollhouse', patternText: PASTELILLO_PATTERN },
-  { id: 'dj-music', name: 'DJ Music', folderId: 'gabbys-dollhouse', patternText: DJ_MUSIC_PATTERN }
+  { id: 'dj-music', name: 'DJ Music', folderId: 'gabbys-dollhouse', patternText: DJ_MUSIC_PATTERN },
+  { id: 'adagatina', name: 'Adagatina', folderId: 'gabbys-dollhouse', patternText: ADAGATINA_PATTERN }
 ];
 
 // Application State
@@ -103,9 +187,9 @@ const state = {
   folders: [],
   activeFolderId: 'gabbys-dollhouse',
   tabs: [],
-  activeTabId: 'dj-music',
+  activeTabId: 'adagatina',
   closedBuiltinIds: [],
-  patternText: DJ_MUSIC_PATTERN,
+  patternText: ADAGATINA_PATTERN,
   hookMmOverride: null,
   eyeMmOverride: null,
   stuffing: 0.85,
