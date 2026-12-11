@@ -43,7 +43,13 @@ export function resolvePartDirection(part, allParts) {
     const firstCount = part.rounds[0]?.count || 6;
     const lastCount = part.rounds[part.rounds.length - 1]?.count || 6;
     const hasBase = allParts.some((p) => p.role === 'base' || p.role === 'body');
-    // Top-down head starts from small MR (e.g. 6) and ends open (e.g. 30) to attach onto base/body
+    // Built-in neck pinch near start (e.g. R1-5 body inside cupcake liner -> R6 neck -> R7+ head) -> bottom-up!
+    const hasNeckPinch = part.rounds.length >= 8 && part.rounds.slice(2, 7).some((r, idx) => {
+      const absIdx = idx + 2;
+      return r.count <= 18 && part.rounds[absIdx - 1].count > r.count && (part.rounds[absIdx + 1]?.count || 0) > r.count;
+    });
+    if (hasNeckPinch) return 'up';
+    // Pure top-down head starting at MR (6) and ending open (e.g. 18-30) to sew onto body/base
     if (hasBase && firstCount <= 8 && lastCount >= 18) return 'down';
     return 'up';
   }
@@ -104,8 +110,9 @@ export function solvePartProfile(part, hookMm = 3.0) {
     const L = stepL[i];
 
     if (bloTurnIdx > 0 && i >= bloTurnIdx) {
-      // Cupcake wall turns 90 deg upward and flares very slightly with hdc
-      const flare = (i - bloTurnIdx + 1) * dims.width * 0.08;
+      // Cupcake wall turns 90 deg upward and flares outward like a pleated cupcake liner
+      const flareStep = part.role === 'base' ? 0.14 : 0.08;
+      const flare = (i - bloTurnIdx + 1) * dims.width * flareStep;
       r[i] = Math.max(minR, idealR[i] + flare);
       const actualDR = r[i] - prevR;
       y[i] = prevY + Math.sqrt(Math.max(0.25 * L * L, L * L - actualDR * actualDR));
@@ -133,7 +140,8 @@ export function solvePartProfile(part, hookMm = 3.0) {
       if (bloTurnIdx > 0 && i < bloTurnIdx) continue;
       let target = idealR[i];
       if (bloTurnIdx > 0 && i >= bloTurnIdx) {
-        target += (i - bloTurnIdx + 1) * dims.width * 0.07;
+        const flareStep = part.role === 'base' ? 0.13 : 0.07;
+        target += (i - bloTurnIdx + 1) * dims.width * flareStep;
       }
       const kCirc = (i === M - 1 || i === 0) ? 0.38 : 0.30;
       dr[i] += (target - r[i]) * kCirc;
@@ -251,29 +259,36 @@ export function assemblePattern(parsed) {
   let headMaxY = 0;
   let headWidestRing = null;
   let headCrownY = 0;
+  let headNeckIdx = -1;
 
   if (headEntry) {
-    const seamEmbed = baseEntry ? Math.min(2.2, headEntry.profile.dims.sc * 0.45) : 0;
-    headMinY = Math.max(0, baseTopY - seamEmbed);
-    headMaxY = headMinY + headEntry.profile.height;
-
-    // Locate widest ring on main head (skipping top frosting puff if there is a pinch below it!)
     const rings = headEntry.profile.rings;
-    let searchStart = 0;
     for (let i = 2; i < rings.length - 3; i++) {
       if (rings[i].r < rings[i - 1].r * 0.85 && rings[i].r < rings[i + 1].r * 0.85) {
-        searchStart = i + 1; // start after top frosting pinch!
+        headNeckIdx = i;
         break;
       }
     }
-    let bestRing = rings[Math.floor(rings.length * 0.65)];
+
+    if (headEntry.direction === 'up' && headNeckIdx >= 0 && baseEntry) {
+      // Bottom-up head with lower body core (R1-5) nestled inside cupcake liner & neck (R6) at rim!
+      const neckY = rings[headNeckIdx].y;
+      headMinY = Math.max(2.0, baseTopY - neckY - 1.2);
+    } else {
+      const seamEmbed = baseEntry ? Math.min(2.2, headEntry.profile.dims.sc * 0.45) : 0;
+      headMinY = Math.max(0, baseTopY - seamEmbed);
+    }
+    headMaxY = headMinY + headEntry.profile.height;
+
+    const searchStart = headNeckIdx >= 0 ? headNeckIdx + 1 : 0;
+    let bestRing = rings[Math.floor((searchStart + rings.length - 1) * 0.5)];
     for (let i = searchStart; i < rings.length; i++) {
       if (!bestRing || rings[i].r >= bestRing.r) bestRing = rings[i];
     }
     headWidestRing = bestRing;
     headCrownY = headEntry.direction === 'down'
       ? headMinY + (headEntry.profile.height - (rings[searchStart] ? rings[searchStart].y : rings[2].y))
-      : headMinY + (rings[Math.floor(rings.length * 0.78)]?.y || headEntry.profile.height * 0.8);
+      : headMinY + (rings[Math.max(searchStart, rings.length - 4)]?.y || headEntry.profile.height * 0.85);
   }
 
   const instances = [];
@@ -327,22 +342,30 @@ export function assemblePattern(parsed) {
 
       if (part.role === 'ear') {
         partDir = 'down'; // open base (R3) at local y=0, tip (R1) at local y=+height pointing up!
-        const refRing = headEntry?.profile.rings[7] || headWidestRing;
-        const attachR = (refRing ? refRing.r : 20) * 0.84;
-        const attachY = headEntry
-          ? (headEntry.direction === 'down'
-            ? headMinY + (headEntry.profile.height - (headEntry.profile.rings[7]?.y || headEntry.profile.height * 0.48))
-            : headMaxY - 8)
-          : baseTopY + 35;
-
-        position = [sideSign * attachR, attachY + 0.5, 1.2];
-        rotation = [0.08, 0, -sideSign * 0.44];
+        let attachR = 14.5;
+        let attachY = headMaxY - 6.0;
+        if (headEntry) {
+          const hRings = headEntry.profile.rings;
+          if (headEntry.direction === 'up') {
+            const crownIdx = Math.max(0, hRings.length - 4);
+            const crownRing = hRings[crownIdx];
+            attachR = Math.max(12.0, crownRing.r * 0.82);
+            attachY = headMinY + crownRing.y - 2.0;
+          } else {
+            const crownIdx = Math.min(hRings.length - 1, 3);
+            const crownRing = hRings[crownIdx];
+            attachR = Math.max(12.0, crownRing.r * 0.84);
+            attachY = headMinY + (headEntry.profile.height - crownRing.y) - 1.5;
+          }
+        }
+        position = [sideSign * attachR, attachY, 1.5];
+        rotation = [0.06, 0, -sideSign * 0.42];
         explodedOffset = [sideSign * 22, 34, 0];
       } else if (part.role === 'arm') {
         partDir = 'down'; // open cuff (R5) at local y=0 anchored to shoulder, closed tip (R1) at +height extending outward!
-        const seamY = baseEntry ? baseTopY - 1.5 : headMinY + 4;
-        const anchorR = (baseEntry ? baseTopR : 18) - 2.2;
-        position = [sideSign * anchorR, seamY, 4.0];
+        const seamY = baseEntry ? baseTopY - 2.5 : headMinY + 4;
+        const anchorR = (baseEntry ? baseTopR : 18) - 1.2;
+        position = [sideSign * anchorR, seamY, 4.5];
         rotation = [0.22, 0, -sideSign * 2.05];
         explodedOffset = [sideSign * 30, 6, 4];
       } else if (part.role === 'leg') {
@@ -377,21 +400,13 @@ export function assemblePattern(parsed) {
   let face = null;
   if (headEntry) {
     const rings = headEntry.profile.rings;
-    // Find start of main head dome (skip top frosting swirl if pinched)
-    let mainStartIdx = 0;
-    for (let i = 2; i < rings.length - 3; i++) {
-      if (rings[i].r < rings[i - 1].r * 0.85 && rings[i].r < rings[i + 1].r * 0.85) {
-        mainStartIdx = i + 1;
-        break;
-      }
-    }
-    const eyeRingIdx = Math.min(rings.length - 2, Math.max(mainStartIdx + 3, Math.floor((mainStartIdx + rings.length - 1) * 0.52)));
-    const eyeRing = rings[eyeRingIdx] || headWidestRing || rings[Math.floor(rings.length * 0.7)];
+    const mainStartIdx = headNeckIdx >= 0 ? headNeckIdx + 1 : 0;
+    const eyeRing = headWidestRing || rings[Math.min(rings.length - 2, Math.floor((mainStartIdx + rings.length - 1) * 0.52))];
     const eyeWorldY = headEntry.direction === 'down'
       ? headMinY + (headEntry.profile.height - eyeRing.y)
       : headMinY + eyeRing.y;
     const eyeRingR = eyeRing.r;
-    const eyeAngle = 0.37; // ~21 degrees each side
+    const eyeAngle = 0.36; // ~20.6 degrees each side (~5-6 stitches apart)
 
     const surfaceR = eyeRingR + dimsRadiusHint(hookMm) * 0.65;
     const eyeL = [
@@ -406,7 +421,7 @@ export function assemblePattern(parsed) {
     ];
 
     // Nose/mouth comfortably below eyes
-    const mouthY = eyeWorldY - 4.4;
+    const mouthY = eyeWorldY - 4.2;
     const mouthRing = rings.reduce((best, cur) => {
       const curY = headEntry.direction === 'down' ? headMinY + (headEntry.profile.height - cur.y) : headMinY + cur.y;
       const bestY = headEntry.direction === 'down' ? headMinY + (headEntry.profile.height - best.y) : headMinY + best.y;
@@ -418,14 +433,17 @@ export function assemblePattern(parsed) {
       eyeL,
       eyeR,
       eyeAngle,
-      nosePos: [0, mouthY + 1.4, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
-      mouthPos: [0, mouthY - 0.8, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
-      cheekL: [-Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90), mouthY - 0.4, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90)],
-      cheekR: [Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90), mouthY - 0.4, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90)],
+      eyeWorldY,
+      eyeRingR,
+      nosePos: [0, mouthY + 1.5, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
+      mouthPos: [0, mouthY - 0.7, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
+      cheekL: [-Math.sin(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92), mouthY - 0.2, Math.cos(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92)],
+      cheekR: [Math.sin(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92), mouthY - 0.2, Math.cos(eyeAngle + 0.22) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.92)],
       headBounds: {
         minY: headMinY,
         maxY: headMaxY,
         crownY: headCrownY,
+        neckIdx: headNeckIdx,
         rings,
         direction: headEntry.direction,
         height: headEntry.profile.height,

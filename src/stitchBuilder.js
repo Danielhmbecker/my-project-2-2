@@ -484,55 +484,77 @@ function buildFaceAndSprinkles(assembled, materials, options) {
     }
   }
 
-  // 3. Colorful Embroidered Sprinkles on Cream Frosting Head & Top Swirl
+  // 3. Colorful Embroidered Sprinkles + Cakey Cat Cheek Sprinkle-Whiskers
   if (options.showSprinkles && face.headBounds) {
     const hb = face.headBounds;
-    const sprinkleColors = ['#2bb5b0', '#b695df', '#db3c89', '#f5cb5c', '#f08a4b'];
-    const capsuleGeo = new THREE.CapsuleGeometry(0.68, 2.35, 5, 8);
+    // Dollmaker Pastelillo sprinkle palette: Turquoise, Lilac, Fuchsia, Canary Yellow, Orange, Sky Blue
+    const sprinkleColors = ['#2bb5b0', '#b695df', '#db3c89', '#f6d658', '#f08a4b', '#5d9be0'];
+    const capsuleGeo = new THREE.CapsuleGeometry(0.64, 2.30, 5, 8);
 
-    // Deterministic seeded sprinkle candidates across upper dome & frosting swirl
+    // 3a. Signature cheek sprinkle-whiskers (2 colorful dashes on each cheek)
+    const whiskerAngles = [0.64, 0.72];
+    const whiskerDy = [-1.4, -4.4];
+    const whiskerTilts = [0.18, -0.14];
+    const whiskerColors = ['#b695df', '#db3c89', '#f08a4b', '#2bb5b0'];
+    let wIdx = 0;
+    for (const sideSign of [-1, 1]) {
+      for (let k = 0; k < 2; k++) {
+        const ang = sideSign * whiskerAngles[k];
+        const wy = (face.eyeWorldY || (hb.minY + hb.height * 0.6)) + whiskerDy[k];
+        const rSurface = (face.eyeRingR || hb.maxR) + 0.7;
+        const pos = new THREE.Vector3(
+          Math.sin(ang) * rSurface,
+          wy,
+          Math.cos(ang) * rSurface
+        );
+        const tangent = new THREE.Vector3(Math.cos(ang), whiskerTilts[k] * sideSign, -Math.sin(ang)).normalize();
+        const mesh = new THREE.Mesh(capsuleGeo, materials.getSprinkleMaterial(whiskerColors[wIdx++ % whiskerColors.length]));
+        mesh.position.copy(pos);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+        mesh.castShadow = true;
+        detailsGroup.add(mesh);
+      }
+    }
+
+    // 3b. Crown, forehead (between ears) & upper dome sprinkles
     const rings = hb.rings;
-    let seed = 17;
+    const minRingIdx = hb.neckIdx >= 0 ? hb.neckIdx + 2 : 1;
+    let seed = 29;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
     const placed = [];
-    for (let attempt = 0; attempt < 95 && placed.length < 22; attempt++) {
-      // Pick ring in upper half or sides/back of head (skip very tip R1 and bottom rim R15)
-      const rIdx = Math.floor(1 + rand() * (rings.length - 3));
+    for (let attempt = 0; attempt < 110 && placed.length < 22; attempt++) {
+      const rIdx = Math.min(rings.length - 2, Math.max(minRingIdx, Math.floor(minRingIdx + rand() * (rings.length - minRingIdx - 1))));
       const ring = rings[rIdx];
       const yWorld = hb.direction === 'down'
         ? hb.minY + (hb.height - ring.y)
         : hb.minY + ring.y;
 
       const theta = rand() * Math.PI * 2;
-      // Convert theta so angle=0 is +Z (front face)
-      const x = Math.sin(theta) * (ring.r + 0.78);
-      const z = Math.cos(theta) * (ring.r + 0.78);
+      const x = Math.sin(theta) * (ring.r + 0.72);
+      const z = Math.cos(theta) * (ring.r + 0.72);
 
-      // Avoid front eye/mouth area
+      // Keep clear of the eye & mouth zone on front lower-mid face, while allowing forehead crown sprinkles!
       const frontAngle = Math.atan2(x, z);
-      if (Math.abs(frontAngle) < 0.78 && yWorld < hb.minY + hb.height * 0.56) continue;
-      // Avoid ear attachment zones on crown
-      if (Math.abs(Math.abs(frontAngle) - Math.PI / 2) < 0.42 && yWorld > hb.minY + hb.height * 0.48 && yWorld < hb.minY + hb.height * 0.78) continue;
+      const eyeY = face.eyeWorldY || (hb.minY + hb.height * 0.58);
+      if (Math.abs(frontAngle) < 0.75 && yWorld < eyeY + 8.5) continue;
+      // Avoid ear attachment zones on upper left/right crown
+      if (Math.abs(Math.abs(frontAngle) - Math.PI / 2) < 0.44 && yWorld > hb.maxY - 14.0) continue;
 
-      // Minimum spacing between sprinkles
       const candidate = new THREE.Vector3(x, yWorld, z);
-      if (placed.some((p) => p.distanceTo(candidate) < 6.8)) continue;
+      if (placed.some((p) => p.distanceTo(candidate) < 6.4)) continue;
 
       placed.push(candidate);
       const col = sprinkleColors[placed.length % sprinkleColors.length];
       const mesh = new THREE.Mesh(capsuleGeo, materials.getSprinkleMaterial(col));
       mesh.position.copy(candidate);
 
-      // Tangent orientation along the surface
-      const normal = new THREE.Vector3(Math.sin(theta), 0.25, Math.cos(theta)).normalize();
+      const normal = new THREE.Vector3(Math.sin(theta), 0.35, Math.cos(theta)).normalize();
       const randTangent = new THREE.Vector3(Math.cos(theta), (rand() - 0.5) * 1.4, -Math.sin(theta)).normalize();
-      const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), randTangent);
-      mesh.quaternion.copy(quat);
-      // Push outward gently along surface normal
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), randTangent);
       mesh.position.addScaledVector(normal, 0.25);
       mesh.castShadow = true;
 
