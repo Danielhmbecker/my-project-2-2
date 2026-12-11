@@ -200,7 +200,7 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
 /**
  * Compute full list of 3D stitch placement descriptors for a part instance.
  */
-function computeStitchPlacements(inst) {
+function computeStitchPlacements(inst, overrideHex = null) {
   const { profile, direction } = inst;
   const rings = profile.rings;
   const dims = profile.dims;
@@ -219,7 +219,7 @@ function computeStitchPlacements(inst) {
 
     const stitches = curRing.round.stitches;
     const N = stitches.length;
-    const ringCol = new THREE.Color(curRing.round.color.hex);
+    const ringCol = new THREE.Color(overrideHex || curRing.round.color.hex);
 
     // Spiral phase offset so stitches naturally progress helically
     const baseAngle = (k * 0.41) % (Math.PI * 2);
@@ -289,7 +289,7 @@ function computeStitchPlacements(inst) {
 
       // If this round is BLO, place an exposed front-loop arc along the previous round's rim!
       if (curRing.round.loopMode === 'BLO' && k > 0) {
-        const prevColor = new THREE.Color(rings[k - 1].round.color.hex);
+        const prevColor = new THREE.Color(overrideHex || rings[k - 1].round.color.hex);
         const floPos = new THREE.Vector3(cosT * (prevRY.r + dims.yarnRadius * 0.35), prevRY.y, sinT * (prevRY.r + dims.yarnRadius * 0.35));
         const floX = new THREE.Vector3(-sinT, 0, cosT).multiplyScalar(ringW * 1.02);
         const floY = new THREE.Vector3(0, dirSign, 0).multiplyScalar(dims.sc * 0.6);
@@ -563,23 +563,12 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
   const root = new THREE.Group();
   const partControllers = [];
 
-  // Apply color overrides seamlessly before geometry creation
-  for (const inst of assembled.instances) {
-    if (colorOverrides[inst.part.id]) {
-      const ov = colorOverrides[inst.part.id];
-      for (const ring of inst.profile.rings) {
-        if (typeof ov === 'string') {
-          ring.round.color = { name: ov, hex: ov };
-        }
-      }
-    }
-  }
-
   let runningRoundCounter = 0;
 
   for (const inst of assembled.instances) {
     const partGroup = new THREE.Group();
     partGroup.name = inst.instanceId;
+    const overrideHex = colorOverrides[inst.part.id] || null;
 
     const px = inst.position[0] + (exploded ? inst.explodedOffset[0] : 0);
     const py = inst.position[1] + (exploded ? inst.explodedOffset[1] : 0);
@@ -603,7 +592,7 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
 
     if (viewMode === 'stitches') {
       // 1. Cozy inner yarn-core backing mesh (recessed slightly inside stitch relief)
-      const coreGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, -0.55, 0.72, 40);
+      const coreGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, -0.55, 0.72, 40, overrideHex);
       if (coreGeo) {
         const coreMesh = new THREE.Mesh(coreGeo, materials.coreMaterial);
         coreMesh.castShadow = true;
@@ -612,7 +601,7 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
       }
 
       // 2. Individual 3D procedural crochet stitches grouped by template type via InstancedMesh
-      const { placements, floPlacements } = computeStitchPlacements(inst);
+      const { placements, floPlacements } = computeStitchPlacements(inst, overrideHex);
       const visiblePlacements = placements.filter((p) => p.roundIndex < partVisibleRounds);
 
       const byType = { sc: [], hdc: [], inc: [], dec: [] };
@@ -657,7 +646,7 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
         partGroup.add(floMesh);
       }
     } else if (viewMode === 'smooth') {
-      const smoothGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, 0.35, 1.0, 56);
+      const smoothGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, 0.35, 1.0, 56, overrideHex);
       if (smoothGeo) {
         const mesh = new THREE.Mesh(smoothGeo, materials.smoothMeshMaterial);
         mesh.castShadow = true;
@@ -665,7 +654,7 @@ export function buildAmigurumiSceneObject(assembled, materials, stitchTemplates,
         partGroup.add(mesh);
       }
     } else if (viewMode === 'topology') {
-      const ghostGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, -0.2, 0.9, 36);
+      const ghostGeo = buildPartSurfaceGeometry(inst.profile, inst.direction, partVisibleRounds, -0.2, 0.9, 36, overrideHex);
       if (ghostGeo) {
         const ghostMesh = new THREE.Mesh(ghostGeo, materials.topoSurfaceMaterial);
         partGroup.add(ghostMesh);
