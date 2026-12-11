@@ -105,11 +105,23 @@
       "id": "86d992a3-dc6a-4d74-95d0-307fbeb5cff2",
       "role": "user",
       "content": "Not good let go back to the thing we started with as that all looked good remove all presets",
-      "status": "pending",
+      "status": "cancelled",
       "model": "gemini-4-hydrogen-xhigh",
       "client_type": "gemini-bridge",
       "parent_message_id": null,
       "created_at": "2026-12-11T14:41:36.859Z",
+      "sender": "ios",
+      "is_cancelled": true
+    },
+    {
+      "id": "1aa6eea4-8963-445b-a4f2-b6857998f668",
+      "role": "user",
+      "content": "Let’s think about stuffing too as for example the shpere should be a shpere look more like a diamond atm",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T14:42:42.057Z",
       "sender": "ios",
       "is_cancelled": false
     }

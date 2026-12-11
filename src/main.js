@@ -5,12 +5,37 @@ import { parseCrochetPattern } from './parser.js';
 import { assemblePattern } from './solver.js';
 import { YarnMaterialLibrary } from './yarnMaterials.js';
 import { createStitchGeometries, buildAmigurumiSceneObject } from './stitchBuilder.js';
-import { PATTERN_PRESETS } from './presets.js';
+
+const INITIAL_PATTERN = `Pastelillo Amigurumi Pattern (3mm hook, 8mm eyes)
+
+• Base (Cupcake Liner):
+• R1: MR, 6 sc (0:57)
+• R2: 6 inc (12) (1:22)
+• R3: (1 sc, 1 inc) x6 (18) (1:48)
+• R4: (2 sc, 1 inc) x6 (24) (2:05)
+• R5: (3 sc, 1 inc) x6 (30) (2:23)
+• R6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia) (2:41-8:30)
+
+• Head (Cream yarn):
+• R1-5: MR, 6 sc -> 12 -> 18 -> 24 -> 24 sc (10:07-11:51)
+• R6: (1 sc, 1 dec) x8 (16) (12:08)
+• R7: (1 sc, 1 inc) x8 (24) (12:35)
+• R8: (3 sc, 1 inc) x6 (30) (13:02)
+• R9: (4 sc, 1 inc) x6 (36) (13:24)
+• R10: 36 sc (13:49)
+• R11: (5 sc, 1 inc) x6 (42) (14:10)
+• R12-13: 42 sc (14:35)
+• R14: (5 sc, 1 dec) x6 (36) (14:54)
+• R15: (4 sc, 1 dec) x6 (30) (15:23)
+
+• Parts:
+• Ears (x2): MR, 4 sc -> 6 (R2) -> 9 (R3) (21:07)
+• Arms (x2): MR, 7 sc, 4 more rows of 7 sc (23:13)
+• Legs (x2): MR, 5 sc -> 10 (R2) -> 2 rows of 10 sc`;
 
 // Application State
 const state = {
-  activePresetId: 'pastelillo',
-  patternText: PATTERN_PRESETS[0].pattern,
+  patternText: INITIAL_PATTERN,
   hookMmOverride: null,
   eyeMmOverride: null,
   parsed: null,
@@ -48,7 +73,6 @@ const dom = {
   validationBadge: document.getElementById('validationBadge'),
   roundsBreakdown: document.getElementById('roundsBreakdown'),
   partsList: document.getElementById('partsList'),
-  presetsList: document.getElementById('presetsList'),
   resetColorsBtn: document.getElementById('resetColorsBtn'),
   formatBtn: document.getElementById('formatBtn'),
   toggleEyes: document.getElementById('toggleEyes'),
@@ -364,23 +388,6 @@ function renderPartsList() {
   }
 }
 
-function renderPresetsList() {
-  dom.presetsList.innerHTML = '';
-  for (const preset of PATTERN_PRESETS) {
-    const card = document.createElement('button');
-    card.className = 'preset-card' + (state.activePresetId === preset.id ? ' active' : '');
-    card.innerHTML = `
-      <div class="preset-head">
-        <span class="preset-name">${preset.name}</span>
-        <span class="preset-badge">${preset.badge}</span>
-      </div>
-      <div class="preset-sub">${preset.subtitle}</div>
-    `;
-    card.addEventListener('click', () => loadPreset(preset.id));
-    dom.presetsList.appendChild(card);
-  }
-}
-
 function updatePatternPipeline(resetTimeline = true) {
   const parsed = parseCrochetPattern(state.patternText);
 
@@ -423,19 +430,16 @@ function updatePatternPipeline(resetTimeline = true) {
   rebuild3DModel();
 }
 
-function loadPreset(id) {
-  const preset = PATTERN_PRESETS.find((p) => p.id === id);
-  if (!preset) return;
+function initInitialPattern() {
   stopAnimation();
-  state.activePresetId = preset.id;
-  state.patternText = preset.pattern;
+  state.patternText = INITIAL_PATTERN;
   state.hookMmOverride = null;
   state.eyeMmOverride = null;
   state.visibleParts = {};
   state.colorOverrides = {};
-  dom.patternEditor.value = preset.pattern;
+  dom.patternEditor.value = INITIAL_PATTERN;
 
-  const tempParsed = parseCrochetPattern(preset.pattern);
+  const tempParsed = parseCrochetPattern(INITIAL_PATTERN);
   state.showSprinkles = tempParsed.enableSprinkles;
   state.showCatFace = tempParsed.enableCatFace;
   state.showEyes = tempParsed.parts.some((p) => p.role === 'head');
@@ -443,10 +447,8 @@ function loadPreset(id) {
   dom.toggleCatFace.checked = state.showCatFace;
   dom.toggleEyes.checked = state.showEyes;
 
-  renderPresetsList();
   updatePatternPipeline(true);
   setCameraView('threeQuarter');
-  showToast(`Loaded ${preset.name}`);
 }
 
 function setCameraView(mode) {
@@ -514,8 +516,6 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 let editDebounce = null;
 dom.patternEditor.addEventListener('input', () => {
   state.patternText = dom.patternEditor.value;
-  state.activePresetId = null;
-  renderPresetsList();
   clearTimeout(editDebounce);
   editDebounce = setTimeout(() => updatePatternPipeline(true), 220);
 });
@@ -631,7 +631,7 @@ dom.themeBtn.addEventListener('click', () => {
 dom.snapshotBtn.addEventListener('click', () => {
   renderer.render(scene, camera);
   const link = document.createElement('a');
-  link.download = `${state.activePresetId || 'amigurumi'}-crochet3d.png`;
+  link.download = 'amigurumi-crochet3d.png';
   link.href = dom.renderCanvas.toDataURL('image/png');
   link.click();
   showToast('Saved 3D PNG snapshot');
@@ -674,6 +674,6 @@ function animate() {
 }
 
 // Initialize App
-loadPreset('pastelillo');
+initInitialPattern();
 handleResize();
 animate();
