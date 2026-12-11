@@ -280,7 +280,7 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.065;
 controls.target.set(0, 36, 4);
 controls.minDistance = 45;
-controls.maxDistance = 360;
+controls.maxDistance = 460;
 controls.maxPolarAngle = Math.PI * 0.56;
 
 // Studio Three-Point Lighting
@@ -1035,7 +1035,7 @@ function initPatternTabs() {
     state.tabs = BUILTIN_TABS.map((b) => createTabRecord(b));
     state.closedBuiltinIds = [];
     state.activeFolderId = 'gabbys-dollhouse';
-    state.activeTabId = 'dj-music';
+    state.activeTabId = 'adagatina';
   }
 
   const startTab = getActiveTab();
