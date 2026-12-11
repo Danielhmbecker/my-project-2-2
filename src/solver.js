@@ -339,12 +339,6 @@ export function assemblePattern(parsed, stuffing = 0.85) {
     }
 
     const hoodPivotY = hoodProf.height * 0.56;
-    hoodWorldPos = [
-      0,
-      headCenterY + 0.8 - hoodPivotY * Math.cos(hoodTiltX),
-      desiredBackZ + hoodPivotY * (1 - Math.sin(hoodTiltX))
-    ];
-    // Re-anchor so ring 0 (R1 back cap) sits right behind head's back pole
     const sinX = Math.sin(hoodTiltX);
     const cosX = Math.cos(hoodTiltX);
     hoodWorldPos = [
