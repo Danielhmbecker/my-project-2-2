@@ -6,6 +6,7 @@ import { assemblePattern } from './solver.js';
 import { YarnMaterialLibrary } from './yarnMaterials.js';
 import { createStitchGeometries, buildAmigurumiSceneObject } from './stitchBuilder.js';
 import { PATTERN_PRESETS } from './presets.js';
+import { analyzeCrochetPhoto } from './photoAnalyzer.js';
 
 // Application State
 const state = {
@@ -23,6 +24,7 @@ const state = {
   showEyes: true,
   showCatFace: true,
   showSprinkles: true,
+  showButtons: false,
   visibleParts: {},
   colorOverrides: {},
   highlightPartId: null,
@@ -31,7 +33,10 @@ const state = {
   totalTimelineRounds: 1,
   roundTimeline: [],
   animating: false,
-  animTimer: null
+  animTimer: null,
+  uploadedPhotos: [],
+  activePhotoIdx: 0,
+  lastScanResult: null
 };
 
 // DOM References
@@ -54,6 +59,22 @@ const dom = {
   toggleEyes: document.getElementById('toggleEyes'),
   toggleCatFace: document.getElementById('toggleCatFace'),
   toggleSprinkles: document.getElementById('toggleSprinkles'),
+  toggleButtons: document.getElementById('toggleButtons'),
+  photoDropzone: document.getElementById('photoDropzone'),
+  photoFileInput: document.getElementById('photoFileInput'),
+  photoThumbs: document.getElementById('photoThumbs'),
+  photoAnalyzerBox: document.getElementById('photoAnalyzerBox'),
+  photoPreviewCanvas: document.getElementById('photoPreviewCanvas'),
+  scanHookMm: document.getElementById('scanHookMm'),
+  scanHeightCm: document.getElementById('scanHeightCm'),
+  cropTopSlider: document.getElementById('cropTopSlider'),
+  cropBotSlider: document.getElementById('cropBotSlider'),
+  bgTolSlider: document.getElementById('bgTolSlider'),
+  valCropTop: document.getElementById('valCropTop'),
+  valCropBot: document.getElementById('valCropBot'),
+  valBgTol: document.getElementById('valBgTol'),
+  scanSummary: document.getElementById('scanSummary'),
+  generateFromPhotoBtn: document.getElementById('generateFromPhotoBtn'),
   viewportWrap: document.getElementById('viewportWrap'),
   renderCanvas: document.getElementById('renderCanvas'),
   viewModeGroup: document.getElementById('viewModeGroup'),
@@ -212,7 +233,8 @@ function rebuild3DModel() {
       maxGlobalRound: state.maxGlobalRound,
       showEyes: state.showEyes,
       showCatFace: state.showCatFace,
-      showSprinkles: state.showSprinkles
+      showSprinkles: state.showSprinkles,
+      showButtons: state.showButtons
     }
   );
 
@@ -253,10 +275,18 @@ function renderRoundsBreakdown() {
       const row = document.createElement('div');
       row.className = 'round-row';
       const overrideHex = state.colorOverrides[part.id];
-      const dotHex = overrideHex || r.color.hex;
+      let dotBg = overrideHex || r.color.hex;
+      let colorTitle = r.color.name;
+      if (!overrideHex && r.stitchColors) {
+        const uniq = [...new Map(r.stitchColors.map((c) => [c.name, c])).values()];
+        if (uniq.length >= 2) {
+          dotBg = `linear-gradient(135deg, ${uniq[0].hex} 50%, ${uniq[1].hex} 50%)`;
+          colorTitle = uniq.map((c) => c.name).join(' + ');
+        }
+      }
       row.innerHTML = `
         <span class="round-num">R${r.roundNum}</span>
-        <span class="color-dot" style="background:${dotHex}" title="${r.color.name}"></span>
+        <span class="color-dot" style="background:${dotBg}" title="${colorTitle}"></span>
         <span class="round-notation" title="${r.notation}">${r.notation}</span>
         <span class="round-badge ${r.status}" title="${r.validationMsg}">${r.count}</span>
       `;
@@ -438,9 +468,11 @@ function loadPreset(id) {
   const tempParsed = parseCrochetPattern(preset.pattern);
   state.showSprinkles = tempParsed.enableSprinkles;
   state.showCatFace = tempParsed.enableCatFace;
-  state.showEyes = tempParsed.parts.some((p) => p.role === 'head');
+  state.showButtons = tempParsed.enableButtons;
+  state.showEyes = tempParsed.parts.some((p) => p.role === 'head' || p.role === 'body');
   dom.toggleSprinkles.checked = state.showSprinkles;
   dom.toggleCatFace.checked = state.showCatFace;
+  dom.toggleButtons.checked = state.showButtons;
   dom.toggleEyes.checked = state.showEyes;
 
   renderPresetsList();
@@ -561,6 +593,160 @@ dom.toggleCatFace.addEventListener('change', (e) => {
 dom.toggleSprinkles.addEventListener('change', (e) => {
   state.showSprinkles = e.target.checked;
   rebuild3DModel();
+});
+dom.toggleButtons.addEventListener('change', (e) => {
+  state.showButtons = e.target.checked;
+  rebuild3DModel();
+});
+
+// Photo Scan Analyzer Wiring
+function runPhotoAnalysisPreview() {
+  const photo = state.uploadedPhotos[state.activePhotoIdx];
+  if (!photo) return;
+
+  dom.photoAnalyzerBox.style.display = 'flex';
+  const cropTopPct = parseInt(dom.cropTopSlider.value, 10) / 100;
+  const cropBottomPct = parseInt(dom.cropBotSlider.value, 10) / 100;
+  const bgTolerance = parseInt(dom.bgTolSlider.value, 10);
+  const hookMm = parseFloat(dom.scanHookMm.value) || 5.0;
+  const targetHeightCm = parseFloat(dom.scanHeightCm.value) || 6.5;
+
+  dom.valCropTop.textContent = `${Math.round(cropTopPct * 100)}%`;
+  dom.valCropBot.textContent = `${Math.round(cropBottomPct * 100)}%`;
+  dom.valBgTol.textContent = String(bgTolerance);
+
+  // Draw scaled preview into offscreen buffer for fast pixel analysis
+  const canvas = dom.photoPreviewCanvas;
+  const ctx = canvas.getContext('2d');
+  const maxDim = 240;
+  const scale = Math.min(maxDim / photo.img.naturalWidth, maxDim / photo.img.naturalHeight);
+  const w = Math.max(40, Math.round(photo.img.naturalWidth * scale));
+  const h = Math.max(40, Math.round(photo.img.naturalHeight * scale));
+  canvas.width = w;
+  canvas.height = h;
+  ctx.drawImage(photo.img, 0, 0, w, h);
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const result = analyzeCrochetPhoto(imgData, {
+    cropTopPct,
+    cropBottomPct,
+    bgTolerance,
+    hookMm,
+    targetHeightCm
+  });
+  state.lastScanResult = result;
+
+  // Render overlay mask + round slice lines on preview canvas
+  const overlay = ctx.createImageData(w, h);
+  overlay.data.set(imgData.data);
+  const { mask, bounds } = result.segmentation;
+  for (let y = 0; y < h; y++) {
+    const insideCrop = y >= bounds.cropBox.yStart && y <= bounds.cropBox.yEnd;
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (!insideCrop) {
+        overlay.data[idx] *= 0.45;
+        overlay.data[idx + 1] *= 0.45;
+        overlay.data[idx + 2] *= 0.45;
+      } else if (mask[y * w + x]) {
+        // Subtle teal silhouette tint
+        overlay.data[idx] = Math.round(overlay.data[idx] * 0.78 + 34 * 0.22);
+        overlay.data[idx + 1] = Math.round(overlay.data[idx + 1] * 0.78 + 181 * 0.22);
+        overlay.data[idx + 2] = Math.round(overlay.data[idx + 2] * 0.78 + 176 * 0.22);
+      }
+    }
+  }
+  ctx.putImageData(overlay, 0, 0);
+
+  // Draw round slice guides
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  for (const r of result.rounds) {
+    ctx.beginPath();
+    ctx.moveTo(bounds.cropBox.xStart, r.midY);
+    ctx.lineTo(bounds.cropBox.xEnd, r.midY);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  const uniqueColors = [...new Set(result.rounds.flatMap((r) => [r.colL.name, r.colC.name]))];
+  dom.scanSummary.innerHTML = `
+    <strong>Estimated:</strong> ${result.metrics.numRounds} rounds · max ${result.metrics.maxStitches} sts · ~${result.metrics.estimatedWidthCm} cm wide<br/>
+    <strong>Colors:</strong> ${uniqueColors.join(', ')}<br/>
+    <strong>Eyes:</strong> ${result.metrics.hasDetectedEyes ? `Detected (~R${result.metrics.eyeRoundApprox})` : 'None auto-detected'}
+  `;
+}
+
+function handlePhotoFiles(files) {
+  const imageFiles = [...files].filter((f) => f.type.startsWith('image/')).slice(0, 4);
+  if (imageFiles.length === 0) return;
+
+  state.uploadedPhotos = [];
+  state.activePhotoIdx = 0;
+  dom.photoThumbs.innerHTML = '';
+
+  imageFiles.forEach((file, idx) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      state.uploadedPhotos[idx] = { name: file.name, url, img };
+      const thumb = document.createElement('img');
+      thumb.src = url;
+      thumb.className = 'photo-thumb' + (idx === 0 ? ' active' : '');
+      thumb.title = file.name;
+      thumb.addEventListener('click', () => {
+        state.activePhotoIdx = idx;
+        dom.photoThumbs.querySelectorAll('.photo-thumb').forEach((t, j) => t.classList.toggle('active', j === idx));
+        runPhotoAnalysisPreview();
+      });
+      dom.photoThumbs.appendChild(thumb);
+      if (idx === 0) runPhotoAnalysisPreview();
+    };
+    img.src = url;
+  });
+}
+
+dom.photoFileInput.addEventListener('change', (e) => handlePhotoFiles(e.target.files));
+dom.photoDropzone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  dom.photoDropzone.classList.add('dragover');
+});
+dom.photoDropzone.addEventListener('dragleave', () => dom.photoDropzone.classList.remove('dragover'));
+dom.photoDropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dom.photoDropzone.classList.remove('dragover');
+  if (e.dataTransfer?.files) handlePhotoFiles(e.dataTransfer.files);
+});
+
+[dom.cropTopSlider, dom.cropBotSlider, dom.bgTolSlider, dom.scanHookMm, dom.scanHeightCm].forEach((el) => {
+  el.addEventListener('input', runPhotoAnalysisPreview);
+});
+
+dom.generateFromPhotoBtn.addEventListener('click', () => {
+  if (!state.lastScanResult) return;
+  stopAnimation();
+  state.patternText = state.lastScanResult.pattern;
+  state.activePresetId = null;
+  state.hookMmOverride = null;
+  state.eyeMmOverride = null;
+  state.visibleParts = {};
+  state.colorOverrides = {};
+  dom.patternEditor.value = state.patternText;
+
+  state.showSprinkles = false;
+  state.showCatFace = false;
+  state.showButtons = false;
+  state.showEyes = Boolean(state.lastScanResult.metrics.hasDetectedEyes);
+  dom.toggleSprinkles.checked = false;
+  dom.toggleCatFace.checked = false;
+  dom.toggleButtons.checked = false;
+  dom.toggleEyes.checked = state.showEyes;
+
+  renderPresetsList();
+  updatePatternPipeline(true);
+  setCameraView('threeQuarter');
+  showToast('Generated 3D crochet pattern from photo!');
 });
 
 dom.resetColorsBtn.addEventListener('click', () => {
