@@ -109,6 +109,125 @@ html, body {
   cursor: pointer;
 }
 
+.folders-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  margin-bottom: 6px;
+  scrollbar-width: none;
+}
+
+.folders-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.folder-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  max-width: 165px;
+}
+
+.folder-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.folder-pill.active {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+  color: #166c68;
+}
+
+.folder-pill-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.folder-add-btn {
+  flex-shrink: 0;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.folder-add-btn:hover {
+  border-color: var(--teal);
+  color: #166c68;
+  background: var(--teal-soft);
+}
+
+.folder-creator {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+}
+
+.folder-creator.hidden {
+  display: none;
+}
+
+.folder-creator input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--bg-panel);
+  outline: none;
+}
+
+.folder-creator input:focus {
+  border-color: var(--teal);
+}
+
+.folder-create-btn {
+  border: none;
+  background: var(--teal);
+  color: #fff;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.folder-cancel-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
 .pattern-tabs-bar {
   display: flex;
   align-items: center;
@@ -347,7 +466,7 @@ html, body {
 
 #patternEditor {
   width: 100%;
-  height: 245px;
+  height: clamp(165px, 27vh, 240px);
   border: none;
   outline: none;
   resize: vertical;
@@ -363,9 +482,33 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 7px 11px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
+}
+
+.folder-assign {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.folder-assign select {
+  max-width: 120px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
 }
 
 .status-pill {
