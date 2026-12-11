@@ -486,9 +486,9 @@ function buildScallopTrimGroup(inst, viewMode, materials, overrideHex, isPartHig
   const dims = inst.profile.dims;
   const scallopCount = inst.part.scallopMeta?.count || 11;
   const chainLen = inst.part.scallopMeta?.chainLen || 3;
-  const archOut = dims.sc * (0.42 + chainLen * 0.14);
-  const archDrop = dims.sc * 0.72;
-  const tubeR = dims.yarnRadius * 1.15;
+  const archOut = dims.sc * (0.48 + chainLen * 0.16);
+  const archDrop = dims.sc * 1.15;
+  const tubeR = dims.yarnRadius * 1.18;
 
   const baseHex = overrideHex || ring.round.color.hex;
   const mat = materials.getYarnMaterial(baseHex, isPartHighlighted);

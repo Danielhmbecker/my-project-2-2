@@ -784,12 +784,12 @@ export function assemblePattern(parsed, stuffing = 0.85) {
           const attachY = bodyMinY + Math.min(5.2, (baseEntry?.profile.height || 24) * 0.20);
           const attachZ = -(baseBottomR * 0.78);
           position = [0, attachY, attachZ];
-          // Base tangent exits backward (-Z) and slightly down/out to clear the skirt hem
-          rotation = eulerFromUpToDir(0, 0.18, -0.98);
-          // Spine curves gracefully UPWARD in local -Z (which maps to world +Y!) so the tail sweeps into a cute curl
+          // Base tangent exits backward (-Z) and slightly up to clear the skirt hem
+          rotation = eulerFromUpToDir(0, 0.24, -0.97);
+          // Local +Z maps to world +Y, so positive dz curls the tail gracefully upward into a fairy cat curve!
           instProfile = cloneProfileWithCurve(profile, (t) => ({
             dx: 0,
-            dz: -Math.pow(t, 1.75) * (profile.height * 0.42)
+            dz: Math.pow(t, 1.75) * (profile.height * 0.44)
           }));
           explodedOffset = [0, 8, -32];
 
