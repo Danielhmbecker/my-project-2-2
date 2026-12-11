@@ -547,6 +547,28 @@ function buildScallopTrimGroup(inst, viewMode, materials, overrideHex, isPartHig
 }
 
 /**
+ * Build a sleek 3D crochet stitch-marker halo ring around the active step-by-step round.
+ */
+function buildActiveRoundMarker(profile, direction, ringIdx, materials) {
+  const ring = profile.rings[ringIdx];
+  if (!ring || !materials.stepMarkerMaterial) return null;
+  const ry = getLocalRingRY(ring, profile, direction);
+  const frac = profile.rings.length > 1 ? ringIdx / (profile.rings.length - 1) : 0;
+  const radialPad = Math.max(0.55, profile.dims.yarnRadius * 1.15);
+  const segs = 40;
+  const pts = [];
+  for (let s = 0; s < segs; s++) {
+    const theta = (s / segs) * Math.PI * 2;
+    const ev = evalRingPoint(ry.r + radialPad, ry.y, ry.ox, ry.oz, theta, profile, frac);
+    pts.push(new THREE.Vector3(ev.x, ev.y, ev.z));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts, true);
+  const tubeR = Math.max(0.32, profile.dims.yarnRadius * 0.42);
+  const geo = new THREE.TubeGeometry(curve, 48, tubeR, 8, true);
+  return new THREE.Mesh(geo, materials.stepMarkerMaterial);
+}
+
+/**
  * Populate a Three.js Group with stitches, smooth plush, or topology graph for a single profile.
  */
 function populateProfileVisuals(
@@ -559,9 +581,14 @@ function populateProfileVisuals(
   stitchTemplates,
   overrideHex,
   isPartHighlighted,
-  highlightRoundNum
+  highlightRoundNum,
+  activeStepRoundNum = null
 ) {
   if (visibleRounds <= 0 || profile.rings.length === 0) return;
+
+  const activeRingIdx = activeStepRoundNum !== null
+    ? profile.rings.slice(0, visibleRounds).findIndex((r) => r.roundNum === activeStepRoundNum)
+    : -1;
 
   if (viewMode === 'stitches') {
     const coreGeo = buildPartSurfaceGeometry(profile, direction, visibleRounds, -0.55, 0.72, 40, overrideHex);
@@ -595,6 +622,8 @@ function populateProfileVisuals(
           col.lerp(new THREE.Color('#fff5cc'), 0.42);
         } else if (highlightRoundNum !== null && isPartHighlighted && item.roundNum !== highlightRoundNum) {
           col.multiplyScalar(0.65);
+        } else if (activeStepRoundNum !== null && item.roundNum === activeStepRoundNum) {
+          col.lerp(new THREE.Color('#fff6cc'), 0.36);
         }
         mesh.setColorAt(i, col);
       }
@@ -630,6 +659,11 @@ function populateProfileVisuals(
       targetGroup.add(ghostMesh);
     }
     targetGroup.add(buildTopologyGraphGroup(profile, direction, visibleRounds));
+  }
+
+  if (activeRingIdx >= 0) {
+    const marker = buildActiveRoundMarker(profile, direction, activeRingIdx, materials);
+    if (marker) targetGroup.add(marker);
   }
 }
 
