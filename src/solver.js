@@ -61,12 +61,15 @@ export function solvePartProfile(part, hookMm = 3.0) {
   const M = rounds.length;
   if (M === 0) return { rings: [], dims, maxRadius: 0, height: 0 };
 
-  // Detect if there is a flat bottom disc followed by a BLO turn (like a cupcake liner / basket)
+  // Detect if there is a flat bottom disc followed by an upward BLO wall turn (like a cupcake liner / basket)
   let bloTurnIdx = -1;
-  for (let i = 1; i < M; i++) {
-    if (rounds[i].loopMode === 'BLO' && rounds[i - 1].count >= 18) {
-      bloTurnIdx = i;
-      break;
+  for (let i = 2; i < M; i++) {
+    if (rounds[i].loopMode === 'BLO' && rounds[i - 1].count >= 18 && rounds[i].count >= rounds[i - 1].count) {
+      const strictlyGrowing = rounds.slice(1, i).every((rd, idx) => rd.count > rounds[idx].count);
+      if (strictlyGrowing || part.role === 'base') {
+        bloTurnIdx = i;
+        break;
+      }
     }
   }
 
