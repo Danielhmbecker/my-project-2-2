@@ -102,12 +102,29 @@ export function createStitchGeometries() {
 }
 
 /**
- * Helper to map canonical profile ring (r, y) into local part coords respecting build direction.
+ * Helper to map canonical profile ring (r, y, offsetX, offsetZ) into local part coords respecting build direction.
  */
 function getLocalRingRY(ring, profile, direction) {
   return {
     r: ring.r,
-    y: direction === 'down' ? (profile.height - ring.y) : ring.y
+    y: direction === 'down' ? (profile.height - ring.y) : ring.y,
+    ox: ring.offsetX || 0,
+    oz: ring.offsetZ || 0
+  };
+}
+
+/**
+ * Evaluate a point on a ring with optional cross-section scale, spine offset, and skirt ruffle wave.
+ */
+function evalRingPoint(r, y, ox, oz, theta, profile, ringFrac = 0) {
+  const sx = profile.crossScale ? profile.crossScale.x : 1.0;
+  const sz = profile.crossScale ? profile.crossScale.z : 1.0;
+  const wave = profile.skirtWave ? Math.sin(theta * 11) * profile.skirtWave * ringFrac : 0;
+  const rr = Math.max(0.01, r + wave);
+  return {
+    x: ox + Math.cos(theta) * rr * sx,
+    y: y + (profile.skirtWave ? Math.cos(theta * 11) * profile.skirtWave * 0.35 * ringFrac : 0),
+    z: oz + Math.sin(theta) * rr * sz
   };
 }
 
@@ -119,22 +136,38 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
   const visibleCount = Math.min(rings.length, maxRoundCount);
   if (visibleCount === 0) return null;
 
-  // Build meridian samples: center cap at R1 magic ring + each visible round
   const meridian = [];
   const capY = direction === 'down' ? profile.height : 0;
-  meridian.push({
-    r: 0.01,
-    y: capY,
-    color: new THREE.Color(overrideHex || rings[0].round.color.hex).multiplyScalar(darkenFactor)
-  });
 
-  for (let i = 0; i < visibleCount; i++) {
-    const p = getLocalRingRY(rings[i], profile, direction);
+  if (!profile.isOpenStart) {
     meridian.push({
-      r: Math.max(0.2, p.r + radialOffset),
-      y: p.y,
-      color: new THREE.Color(overrideHex || rings[i].round.color.hex).multiplyScalar(darkenFactor)
+      r: 0.01,
+      y: capY,
+      ox: rings[0].offsetX || 0,
+      oz: rings[0].offsetZ || 0,
+      frac: 0,
+      color: new THREE.Color(overrideHex || rings[0].round.color.hex).multiplyScalar(darkenFactor)
     });
+  } else if (visibleCount === 1) {
+    // Open single-ring band: extrude a thin collar strip
+    const p = getLocalRingRY(rings[0], profile, direction);
+    const col = new THREE.Color(overrideHex || rings[0].round.color.hex).multiplyScalar(darkenFactor);
+    meridian.push({ r: Math.max(0.2, p.r + radialOffset), y: p.y + profile.dims.sc * 0.45, ox: p.ox, oz: p.oz, frac: 0, color: col });
+    meridian.push({ r: Math.max(0.2, p.r + radialOffset), y: p.y - profile.dims.sc * 0.45, ox: p.ox, oz: p.oz, frac: 1, color: col.clone() });
+  }
+
+  if (!(profile.isOpenStart && visibleCount === 1)) {
+    for (let i = 0; i < visibleCount; i++) {
+      const p = getLocalRingRY(rings[i], profile, direction);
+      meridian.push({
+        r: Math.max(0.2, p.r + radialOffset),
+        y: p.y,
+        ox: p.ox,
+        oz: p.oz,
+        frac: rings.length > 1 ? i / (rings.length - 1) : 0,
+        color: new THREE.Color(overrideHex || rings[i].round.color.hex).multiplyScalar(darkenFactor)
+      });
+    }
   }
 
   // If closed end on final round, close cleanly at the solved pole height
@@ -143,9 +176,14 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
     meridian.push({
       r: 0.01,
       y: direction === 'down' ? 0 : profile.height,
+      ox: last.ox,
+      oz: last.oz,
+      frac: 1,
       color: last.color.clone()
     });
   }
+
+  if (meridian.length < 2) return null;
 
   const rowStride = radialSegments + 1;
   const vertCount = meridian.length * rowStride;
@@ -159,9 +197,10 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
     for (let s = 0; s <= radialSegments; s++) {
       const theta = (s / radialSegments) * Math.PI * 2;
       const idx = m * rowStride + s;
-      positions[idx * 3] = Math.cos(theta) * pt.r;
-      positions[idx * 3 + 1] = pt.y;
-      positions[idx * 3 + 2] = Math.sin(theta) * pt.r;
+      const ev = evalRingPoint(pt.r, pt.y, pt.ox, pt.oz, theta, profile, pt.frac);
+      positions[idx * 3] = ev.x;
+      positions[idx * 3 + 1] = ev.y;
+      positions[idx * 3 + 2] = ev.z;
 
       colors[idx * 3] = pt.color.r;
       colors[idx * 3 + 1] = pt.color.g;
@@ -198,10 +237,9 @@ function buildPartSurfaceGeometry(profile, direction, maxRoundCount, radialOffse
 }
 
 /**
- * Compute full list of 3D stitch placement descriptors for a part instance.
+ * Compute full list of 3D stitch placement descriptors for a profile.
  */
-function computeStitchPlacements(inst, overrideHex = null) {
-  const { profile, direction } = inst;
+function computeStitchPlacements(profile, direction, overrideHex = null) {
   const rings = profile.rings;
   const dims = profile.dims;
   const placements = [];
@@ -209,13 +247,34 @@ function computeStitchPlacements(inst, overrideHex = null) {
 
   const capY = direction === 'down' ? profile.height : 0;
   const dirSign = direction === 'down' ? -1 : 1;
+  const sx = profile.crossScale ? profile.crossScale.x : 1.0;
+  const sz = profile.crossScale ? profile.crossScale.z : 1.0;
 
   for (let k = 0; k < rings.length; k++) {
     const curRing = rings[k];
     const curRY = getLocalRingRY(curRing, profile, direction);
-    const prevRY = k === 0
-      ? { r: 0.25, y: capY }
-      : getLocalRingRY(rings[k - 1], profile, direction);
+    const curFrac = rings.length > 1 ? k / (rings.length - 1) : 0;
+    const prevFrac = rings.length > 1 ? Math.max(0, k - 1) / (rings.length - 1) : 0;
+
+    let prevRY;
+    if (k === 0) {
+      if (profile.isOpenStart) {
+        // Open-start round (e.g. Body R5 Union Round, Skirt R1 FLO): stitch grows from open rim, not center pole!
+        const firstStep = rings.length > 1
+          ? Math.max(dims.sc * 0.72, Math.abs(rings[1].y - rings[0].y))
+          : dims.sc;
+        prevRY = {
+          r: Math.max(dims.width * 0.4, curRY.r * 0.96),
+          y: curRY.y - dirSign * firstStep * 0.85,
+          ox: curRY.ox,
+          oz: curRY.oz
+        };
+      } else {
+        prevRY = { r: 0.25, y: capY, ox: curRY.ox, oz: curRY.oz };
+      }
+    } else {
+      prevRY = getLocalRingRY(rings[k - 1], profile, direction);
+    }
 
     const stitches = curRing.round.stitches;
     const N = stitches.length;
@@ -226,7 +285,9 @@ function computeStitchPlacements(inst, overrideHex = null) {
 
     // Outward normal in (r, y) meridian plane
     const dR = curRY.r - prevRY.r;
-    const dYCanon = curRing.y - (k === 0 ? 0 : rings[k - 1].y);
+    const dYCanon = k === 0 && profile.isOpenStart
+      ? dims.sc * 0.85
+      : (curRing.y - (k === 0 ? 0 : rings[k - 1].y));
     let nR = dYCanon;
     let nY = -dR * dirSign;
     const nLen = Math.hypot(nR, nY) || 1;
@@ -238,30 +299,37 @@ function computeStitchPlacements(inst, overrideHex = null) {
       const theta = baseAngle + frac * Math.PI * 2;
 
       // Helical interpolation between previous round and current round
-      const prevSubR = k === 0 ? prevRY.r : THREE.MathUtils.lerp(prevRY.r, curRY.r, Math.max(0, frac - 0.15) * 0.25);
-      const prevSubY = k === 0 ? prevRY.y : THREE.MathUtils.lerp(prevRY.y, curRY.y, Math.max(0, frac - 0.15) * 0.25);
+      const hBlend = k === 0 ? 0 : Math.max(0, frac - 0.15) * 0.25;
+      const prevSubR = THREE.MathUtils.lerp(prevRY.r, curRY.r, hBlend);
+      const prevSubY = THREE.MathUtils.lerp(prevRY.y, curRY.y, hBlend);
+      const prevSubOx = THREE.MathUtils.lerp(prevRY.ox, curRY.ox, hBlend);
+      const prevSubOz = THREE.MathUtils.lerp(prevRY.oz, curRY.oz, hBlend);
 
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      const pBase = new THREE.Vector3(cosT * prevSubR, prevSubY, sinT * prevSubR);
-      const pTop = new THREE.Vector3(cosT * curRY.r, curRY.y, sinT * curRY.r);
+      const pBaseEv = evalRingPoint(prevSubR, prevSubY, prevSubOx, prevSubOz, theta, profile, prevFrac);
+      const pTopEv = evalRingPoint(curRY.r, curRY.y, curRY.ox, curRY.oz, theta, profile, curFrac);
+      const pBase = new THREE.Vector3(pBaseEv.x, pBaseEv.y, pBaseEv.z);
+      const pTop = new THREE.Vector3(pTopEv.x, pTopEv.y, pTopEv.z);
 
       const yAxis = pTop.clone().sub(pBase);
       const stitchH = Math.max(dims.sc * 0.65, yAxis.length());
-      yAxis.normalize();
+      if (yAxis.lengthSq() < 1e-6) yAxis.set(0, dirSign, 0);
+      else yAxis.normalize();
 
-      const zAxis = new THREE.Vector3(cosT * nR, nY, sinT * nR).normalize();
-      // Orthogonalize zAxis against yAxis so stitch sits flush on surface
+      // Outward elliptical normal: (cosT / sx, nY, sinT / sz)
+      const zAxis = new THREE.Vector3((cosT / sx) * nR, nY, (sinT / sz) * nR).normalize();
       zAxis.addScaledVector(yAxis, -zAxis.dot(yAxis)).normalize();
       if (zAxis.lengthSq() < 0.01) {
-        zAxis.set(cosT, 0, sinT).normalize();
+        zAxis.set(cosT / sx, 0, sinT / sz).normalize();
       }
       const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
 
-      // Stitch width based on ring circumference / stitch count
+      // Local circumferential arc width per stitch (respecting elliptical cross-section)
       const avgR = 0.5 * (prevSubR + curRY.r);
-      const ringW = Math.max(dims.width * 0.72, (2 * Math.PI * Math.max(avgR, dims.width * 0.35)) / N);
+      const localCircum = 2 * Math.PI * Math.max(avgR, dims.width * 0.35) * Math.hypot(-sinT * sx, cosT * sz);
+      const ringW = Math.max(dims.width * 0.68, localCircum / N);
 
       const stRaw = stitches[j];
       let templateType = 'sc';
@@ -290,10 +358,11 @@ function computeStitchPlacements(inst, overrideHex = null) {
       // If this round is BLO, place an exposed front-loop arc along the previous round's rim!
       if (curRing.round.loopMode === 'BLO' && k > 0) {
         const prevColor = new THREE.Color(overrideHex || rings[k - 1].round.color.hex);
-        const floPos = new THREE.Vector3(cosT * (prevRY.r + dims.yarnRadius * 0.35), prevRY.y, sinT * (prevRY.r + dims.yarnRadius * 0.35));
-        const floX = new THREE.Vector3(-sinT, 0, cosT).multiplyScalar(ringW * 1.02);
+        const floEv = evalRingPoint(prevRY.r + dims.yarnRadius * 0.35, prevRY.y, prevRY.ox, prevRY.oz, theta, profile, prevFrac);
+        const floPos = new THREE.Vector3(floEv.x, floEv.y, floEv.z);
+        const floX = new THREE.Vector3(-sinT * sx, 0, cosT * sz).normalize().multiplyScalar(ringW * 1.02);
         const floY = new THREE.Vector3(0, dirSign, 0).multiplyScalar(dims.sc * 0.6);
-        const floZ = new THREE.Vector3(cosT, 0, sinT).multiplyScalar(scaleZ * 0.9);
+        const floZ = new THREE.Vector3(cosT / sx, 0, sinT / sz).normalize().multiplyScalar(scaleZ * 0.9);
         const floMat = new THREE.Matrix4().makeBasis(floX, floY, floZ);
         floMat.setPosition(floPos);
 
