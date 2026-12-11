@@ -278,11 +278,11 @@ export function assemblePattern(parsed) {
   for (const entry of solvedParts) {
     const { part, profile, direction } = entry;
     const count = part.multiplier || 1;
-    const dims = profile.dims;
 
-    if (part === baseEntry) {
+    if (entry === baseEntry) {
       instances.push({
         instanceId: `${part.id}_0`,
+        displayName: part.name,
         part,
         profile,
         direction,
@@ -294,11 +294,10 @@ export function assemblePattern(parsed) {
       continue;
     }
 
-    if (part === headEntry) {
-      const yBase = direction === 'down' ? headMaxY : headMinY;
-      // If direction is 'down', local mesh starts at y=0 (R1 top) and builds downward (-Y) when flipped via scale/transform
+    if (entry === headEntry) {
       instances.push({
         instanceId: `${part.id}_0`,
+        displayName: part.name,
         part,
         profile,
         direction,
@@ -310,47 +309,47 @@ export function assemblePattern(parsed) {
       continue;
     }
 
-    // Symmetrical paired parts (Ears, Arms, Legs) or single generic parts
+    // Symmetrical paired parts (Ears, Arms, Legs) or single generic parts.
+    // Note: in `direction: 'down'`, local y=0 is the OPEN end (last round) and local y=height is R1 (tip)!
+    // That makes attaching limbs/ears by their open seam effortless.
     for (let i = 0; i < count; i++) {
       const sideSign = count === 2 ? (i === 0 ? -1 : 1) : (i % 2 === 0 ? -1 : 1);
       const sideLabel = count === 2 ? (i === 0 ? 'Left' : 'Right') : `#${i + 1}`;
       const instanceName = count > 1 ? `${part.name} (${sideLabel})` : part.name;
 
+      let partDir = direction;
       let position = [0, 0, 0];
       let rotation = [0, 0, 0];
       let explodedOffset = [sideSign * 26, 0, 0];
 
       if (part.role === 'ear') {
-        // Attach on upper left & right of head flanking the frosting tuft (pointing up/outward)
-        const refR = headWidestRing ? headWidestRing.r * 0.62 : 16;
+        partDir = 'down'; // open base (R3) at local y=0, tip (R1) at local y=+height pointing up!
+        const refRing = headEntry?.profile.rings[7] || headWidestRing;
+        const attachR = (refRing ? refRing.r : 20) * 0.72;
         const attachY = headEntry
           ? (headEntry.direction === 'down'
-            ? headMinY + (headEntry.profile.height - (headEntry.profile.rings[6]?.y || headEntry.profile.height * 0.38))
-            : headMaxY - 4)
+            ? headMinY + (headEntry.profile.height - (headEntry.profile.rings[7]?.y || headEntry.profile.height * 0.48))
+            : headMaxY - 8)
           : baseTopY + 35;
 
-        position = [sideSign * (refR * 0.88), attachY + 1.5, 2.0];
-        // Canonical ear tip points +Y; tilt outward slightly (+/- 24 deg)
-        rotation = [0.10, 0, -sideSign * 0.42];
+        position = [sideSign * attachR, attachY - 2.0, 1.5];
+        rotation = [0.12, 0, -sideSign * 0.44];
         explodedOffset = [sideSign * 22, 34, 0];
       } else if (part.role === 'arm') {
-        // Attach at shoulder / seam between cupcake liner & head, pointing outward & slightly forward
-        const seamY = baseEntry ? baseTopY + 1.0 : headMinY + 6;
-        const anchorR = (baseEntry ? baseTopR : 18) + profile.height * 0.82;
-        position = [sideSign * anchorR, seamY - 5.5, 4.5];
-        // Canonical tip is y=0 (R1), open end is y=height. Rotate so open end points inward toward body!
-        rotation = [0.22, 0, -sideSign * 2.08];
+        partDir = 'down'; // open cuff (R5) at local y=0 anchored to shoulder, closed tip (R1) at +height extending outward!
+        const seamY = baseEntry ? baseTopY - 1.5 : headMinY + 4;
+        const anchorR = (baseEntry ? baseTopR : 18) - 2.2;
+        position = [sideSign * anchorR, seamY, 4.0];
+        rotation = [0.22, 0, -sideSign * 2.05];
         explodedOffset = [sideSign * 30, 6, 4];
       } else if (part.role === 'leg') {
-        // Attach at lower front-left & front-right of cupcake liner, resting on ground y=0!
-        const rBase = baseEntry ? (baseEntry.profile.rings[Math.min(4, baseEntry.profile.rings.length - 1)]?.r || 19) : 18;
+        partDir = 'down'; // open base (R4) at local y=0 anchored to cupcake base, closed toe (R1) at +height pointing forward!
+        const rBase = baseEntry ? (baseEntry.profile.rings[Math.min(5, baseEntry.profile.rings.length - 1)]?.r || 20) : 18;
         const legRadius = profile.maxRadius;
-        position = [sideSign * (rBase * 0.64), legRadius + 0.5, rBase * 0.84 + profile.height * 0.55];
-        // Canonical tip y=0 points forward (+Z) & slightly outward!
-        rotation = [-Math.PI / 2 + 0.08, sideSign * 0.38, 0];
+        position = [sideSign * (rBase * 0.56), legRadius + 0.6, rBase * 0.72];
+        rotation = [Math.PI / 2 - 0.08, 0, -sideSign * 0.36];
         explodedOffset = [sideSign * 22, -10, 26];
       } else {
-        // Generic / custom extra parts arranged neatly beside main model
         const spreadIdx = instances.length;
         position = [sideSign * (28 + spreadIdx * 8), 0, 0];
         rotation = [0, 0, 0];
@@ -362,7 +361,7 @@ export function assemblePattern(parsed) {
         displayName: instanceName,
         part,
         profile,
-        direction,
+        direction: partDir,
         side: sideLabel.toLowerCase(),
         position,
         rotation,
@@ -375,16 +374,23 @@ export function assemblePattern(parsed) {
   let face = null;
   if (headEntry) {
     const rings = headEntry.profile.rings;
-    // Choose widest ring (e.g. R12-R13 on Pastelillo head)
-    const eyeRing = headWidestRing || rings[Math.floor(rings.length * 0.7)];
+    // Find start of main head dome (skip top frosting swirl if pinched)
+    let mainStartIdx = 0;
+    for (let i = 2; i < rings.length - 3; i++) {
+      if (rings[i].r < rings[i - 1].r * 0.85 && rings[i].r < rings[i + 1].r * 0.85) {
+        mainStartIdx = i + 1;
+        break;
+      }
+    }
+    const eyeRingIdx = Math.min(rings.length - 2, Math.max(mainStartIdx + 3, Math.floor((mainStartIdx + rings.length - 1) * 0.52)));
+    const eyeRing = rings[eyeRingIdx] || headWidestRing || rings[Math.floor(rings.length * 0.7)];
     const eyeWorldY = headEntry.direction === 'down'
       ? headMinY + (headEntry.profile.height - eyeRing.y)
       : headMinY + eyeRing.y;
     const eyeRingR = eyeRing.r;
-    const eyeAngle = 0.38; // ~21.8 degrees each side (~5-6 stitches apart on a 42-st ring!)
+    const eyeAngle = 0.37; // ~21 degrees each side
 
-    // Surface embed slightly inside yarn loops
-    const surfaceR = eyeRingR + dimsRadiusHint(hookMm) * 0.62;
+    const surfaceR = eyeRingR + dimsRadiusHint(hookMm) * 0.65;
     const eyeL = [
       -Math.sin(eyeAngle) * surfaceR,
       eyeWorldY,
@@ -396,9 +402,8 @@ export function assemblePattern(parsed) {
       Math.cos(eyeAngle) * surfaceR
     ];
 
-    // Nose/mouth slightly below eye line
-    const mouthY = eyeWorldY - 3.6;
-    // Find nearest ring radius at mouthY
+    // Nose/mouth comfortably below eyes
+    const mouthY = eyeWorldY - 4.4;
     const mouthRing = rings.reduce((best, cur) => {
       const curY = headEntry.direction === 'down' ? headMinY + (headEntry.profile.height - cur.y) : headMinY + cur.y;
       const bestY = headEntry.direction === 'down' ? headMinY + (headEntry.profile.height - best.y) : headMinY + best.y;
@@ -410,10 +415,10 @@ export function assemblePattern(parsed) {
       eyeL,
       eyeR,
       eyeAngle,
-      nosePos: [0, mouthY + 1.2, mouthRing.r + dimsRadiusHint(hookMm) * 0.95],
-      mouthPos: [0, mouthY - 1.2, mouthRing.r + dimsRadiusHint(hookMm) * 0.95],
-      cheekL: [-Math.sin(eyeAngle + 0.18) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.78), mouthY - 0.5, Math.cos(eyeAngle + 0.18) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.78)],
-      cheekR: [Math.sin(eyeAngle + 0.18) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.78), mouthY - 0.5, Math.cos(eyeAngle + 0.18) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.78)],
+      nosePos: [0, mouthY + 1.4, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
+      mouthPos: [0, mouthY - 0.8, mouthRing.r + dimsRadiusHint(hookMm) * 1.15],
+      cheekL: [-Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90), mouthY - 0.4, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90)],
+      cheekR: [Math.sin(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90), mouthY - 0.4, Math.cos(eyeAngle + 0.20) * (mouthRing.r + dimsRadiusHint(hookMm) * 0.90)],
       headBounds: {
         minY: headMinY,
         maxY: headMaxY,
@@ -421,19 +426,19 @@ export function assemblePattern(parsed) {
         rings,
         direction: headEntry.direction,
         height: headEntry.profile.height,
-        maxR: eyeRingR
+        maxR: headWidestRing ? headWidestRing.r : eyeRingR
       }
     };
   }
 
   // Compute overall physical model dimensions (in mm)
-  let totalHeightMm = 0;
-  let maxWidthMm = 0;
+  let maxTopY = 0;
+  let maxHalfW = 0;
   for (const inst of instances) {
-    const h = inst.position[1] + inst.profile.height;
-    if (h > totalHeightMm) totalHeightMm = h;
-    const w = (Math.abs(inst.position[0]) + inst.profile.maxRadius) * 2;
-    if (w > maxWidthMm) maxWidthMm = w;
+    const h = inst.position[1] + (inst.part.role === 'ear' ? inst.profile.height * 0.95 : inst.part.role === 'head' ? inst.profile.height : inst.profile.height * 0.5);
+    if (h > maxTopY) maxTopY = h;
+    const spanX = Math.abs(inst.position[0]) + (inst.part.role === 'arm' ? inst.profile.height : inst.profile.maxRadius);
+    if (spanX > maxHalfW) maxHalfW = spanX;
   }
 
   return {
@@ -442,8 +447,8 @@ export function assemblePattern(parsed) {
     instances,
     face,
     dimensionsMm: {
-      height: Math.round(totalHeightMm * 10) / 10,
-      width: Math.round(maxWidthMm * 10) / 10
+      height: Math.round(maxTopY * 10) / 10,
+      width: Math.round(maxHalfW * 20) / 10
     }
   };
 }
