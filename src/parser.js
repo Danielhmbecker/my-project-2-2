@@ -345,6 +345,35 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
     endRound = startRound + explicitParenRounds - 1;
   }
 
+  // Case A-pro: Single-part prose like "MR, 8sc. Work 7 rounds with color changes"
+  const proseWorkMatch = stitchText.match(/^(.*?)(?:[.;,]\s*|\s+)\bwork\s+(\d+)\s+(?:more\s+)?(?:rounds?|rows?|rnds?)\b/i);
+  if (proseWorkMatch && !endRound && !isOpenEnd && !stitchText.includes('->')) {
+    const baseExpr = proseWorkMatch[1].trim();
+    const totalRounds = Math.max(1, parseInt(proseWorkMatch[2], 10));
+    const baseSt = parseRoundExpression(baseExpr);
+    const perRoundCount = baseSt.length > 0
+      ? baseSt.reduce((acc, s) => acc + stitchStats(s).produced, 0)
+      : (prevCount || 6);
+    const repeatSt = Array(perRoundCount).fill(primaryStitch);
+    const totalColors = Math.max(1, lineColors.length);
+
+    for (let i = 0; i < totalRounds; i++) {
+      const colorIdx = Math.min(totalColors - 1, Math.floor((i * totalColors) / totalRounds));
+      const roundColor = lineColors.length > 0 ? lineColors[colorIdx] : activeColor;
+      rounds.push(buildRoundRecord({
+        roundNum: startRound + i,
+        stitches: i === 0 && baseSt.length > 0 ? [...baseSt] : [...repeatSt],
+        prevCount: i === 0 ? prevCount : rounds[i - 1].count,
+        isMR: i === 0 && isMR,
+        loopMode: i === 0 ? loopMode : 'both',
+        color: roundColor,
+        raw: line,
+        declared: null
+      }));
+    }
+    return rounds;
+  }
+
   // Case A: "R6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia)"
   // or "R6-11: BLO, hdc [Turquoise, Lilac, Fuchsia]" or "R6-11: BLO, 30 hdc [...]"
   const hasExplicitCount = /\d/.test(stitchText.replace(/\b2\s*tog\b/gi, ''));
@@ -576,6 +605,7 @@ export function parseCrochetPattern(sourceText) {
   let eyeMm = 8.0;
   let enableSprinkles = false;
   let enableCatFace = false;
+  const isDjMusic = /\bdj\s*(?:music|catnip|miausic)\b/i.test(sourceText);
 
   // Scan top/global text for hook size, eye size, and title
   for (const raw of lines) {
@@ -592,19 +622,28 @@ export function parseCrochetPattern(sourceText) {
       enableSprinkles = true;
       enableCatFace = true;
     }
+    if (isDjMusic || /\b(?:cat|gato|kitty|neko)\b/i.test(clean)) {
+      enableCatFace = true;
+    }
     if (/@sprinkles/i.test(clean)) enableSprinkles = true;
     if (/@catface|@face/i.test(clean)) enableCatFace = true;
   }
 
   const parts = [];
-  let currentPart = null;
+  let activeParts = [];
 
   const createPart = (rawHeader) => {
-    const multMatch = rawHeader.match(/\(\s*[x×]\s*(\d+)\s*\)|(\d+)\s*[x×]/i);
-    const multiplier = multMatch ? parseInt(multMatch[1] || multMatch[2], 10) : 1;
+    const multMatch = rawHeader.match(/\(\s*[x×]\s*(\d+)\b[^)]*\)|\b[x×]\s*(\d+)\b|\b(\d+)\s*[x×]\b/i);
+    const multiplier = multMatch ? parseInt(multMatch[1] || multMatch[2] || multMatch[3], 10) : 1;
     const cleanedName = rawHeader
       .replace(/\(\s*[x×]\s*\d+\s*\)/gi, '')
+      .replace(/[x×]\s*\d+\s*,?\s*/gi, '')
+      .replace(/\d+\s*[x×]\s*,?\s*/gi, '')
+      .replace(/\(\s*,?\s*\)/g, '')
+      .replace(/\(\s*,\s*/g, '(')
+      .replace(/,\s*\)/g, ')')
       .replace(/[:：]\s*$/, '')
+      .replace(/\s+/g, ' ')
       .trim();
 
     const headerColors = detectLineColors(rawHeader);
@@ -626,6 +665,70 @@ export function parseCrochetPattern(sourceText) {
     };
   };
 
+  const splitHeaderParts = (rawHeader) => {
+    const segments = rawHeader.split(/\s*(?:&|\band\b)\s*/i).map((s) => s.trim()).filter(Boolean);
+    if (segments.length > 1 && segments.every((seg) => /\b[x×]\s*\d+|\d+\s*[x×]/i.test(seg) || inferPartRole(seg) !== 'generic')) {
+      return segments.map((seg) => {
+        const p = createPart(seg);
+        parts.push(p);
+        return p;
+      });
+    }
+    const p = createPart(rawHeader);
+    parts.push(p);
+    return [p];
+  };
+
+  const appendProseToCompoundParts = (targetParts, lineText) => {
+    const baseExprMatch = lineText.match(/^(.*?)(?:[.;]\s*|\s+\bwork\b)/i);
+    const baseExpr = baseExprMatch ? baseExprMatch[1].trim() : lineText;
+    const { loopMode, primaryStitch, isMR } = detectModifiers(lineText);
+    const baseSt = parseRoundExpression(baseExpr);
+    const lineColors = detectLineColors(lineText);
+
+    // Find specific "<N> rounds for <part>" clauses
+    const countByTarget = [];
+    for (const m of lineText.matchAll(/(\d+)\s+(?:more\s+)?(?:rounds?|rows?|rnds?)\s+(?:for|on)\s+([a-zA-Z]+)/gi)) {
+      countByTarget.push({ count: parseInt(m[1], 10), target: m[2].toLowerCase() });
+    }
+
+    for (const part of targetParts) {
+      const partWords = part.name.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+      const matchedClause = countByTarget.find((c) =>
+        partWords.some((w) => w === c.target || w.startsWith(c.target) || c.target.startsWith(w)) ||
+        part.role === c.target ||
+        `${part.role}s` === c.target
+      );
+      const totalRounds = matchedClause ? matchedClause.count : 1;
+      const lastRound = part.rounds[part.rounds.length - 1];
+      const startRound = lastRound ? lastRound.roundNum + 1 : 1;
+      let prevCount = lastRound ? lastRound.count : 0;
+      const perRoundCount = baseSt.length > 0
+        ? baseSt.reduce((acc, s) => acc + stitchStats(s).produced, 0)
+        : (prevCount || 8);
+      const repeatSt = Array(perRoundCount).fill(primaryStitch);
+      const colors = lineColors.length > 0 ? lineColors : [lastRound ? lastRound.color : part.defaultColor];
+      const totalColors = Math.max(1, colors.length);
+
+      for (let i = 0; i < totalRounds; i++) {
+        const colorIdx = Math.min(totalColors - 1, Math.floor((i * totalColors) / totalRounds));
+        const roundColor = colors[colorIdx];
+        const roundRec = buildRoundRecord({
+          roundNum: startRound + i,
+          stitches: i === 0 && baseSt.length > 0 ? [...baseSt] : [...repeatSt],
+          prevCount,
+          isMR: i === 0 && isMR,
+          loopMode: i === 0 ? loopMode : 'both',
+          color: roundColor,
+          raw: lineText,
+          declared: null
+        });
+        part.rounds.push(roundRec);
+        prevCount = roundRec.count;
+      }
+    }
+  };
+
   for (let idx = 0; idx < lines.length; idx++) {
     const cleaned = cleanLine(lines[idx]);
     if (!cleaned) continue;
@@ -638,57 +741,83 @@ export function parseCrochetPattern(sourceText) {
       continue;
     }
 
-    // Detect if the very first descriptive line is a pattern title
+    // Detect if the very first descriptive line is a pattern title (even if it ends with ":")
     const looksLikeRound = /^(?:R(?:nd|ow|ound)?\.?\s*\d+|MR\b|\d+\s*(?:sc|inc|dec|hdc|dc))/i.test(cleaned);
     const colonIdx = cleaned.indexOf(':');
-    const hasHeaderBeforeColon = colonIdx > 0 && !/^(?:R(?:nd|ow|ound)?\.?\s*\d+(?:\s*[-–—]\s*(?:\d+|end))?)$/i.test(cleaned.slice(0, colonIdx).trim());
+    const beforeColon = colonIdx > 0 ? cleaned.slice(0, colonIdx).trim() : '';
+    const hasHeaderBeforeColon = colonIdx > 0 && !ROUND_HEADER_ONLY_RE.test(beforeColon);
 
-    if (idx === 0 && !hasHeaderBeforeColon && !looksLikeRound) {
-      title = cleaned.replace(/\s*\([^)]*mm[^)]*\)/gi, '').trim() || cleaned;
-      continue;
+    if (parts.length === 0 && activeParts.length === 0 && !looksLikeRound) {
+      if (!hasHeaderBeforeColon) {
+        title = cleaned.replace(/\s*\([^)]*mm[^)]*\)/gi, '').trim() || cleaned;
+        continue;
+      }
+      const remainder = cleaned.slice(colonIdx + 1).trim();
+      if (!remainder && (/\b(amigurumi|pattern|crochet|cm|mm)\b/i.test(beforeColon) || lines.slice(idx + 1).some((l) => {
+        const nextC = cleanLine(l);
+        if (!nextC) return false;
+        const cIdx = nextC.indexOf(':');
+        return cIdx > 0 && !ROUND_HEADER_ONLY_RE.test(nextC.slice(0, cIdx).trim());
+      }))) {
+        title = beforeColon.replace(/\s*\([^)]*mm[^)]*\)/gi, '').trim() || beforeColon;
+        continue;
+      }
     }
 
     if (hasHeaderBeforeColon) {
-      const headerPart = cleaned.slice(0, colonIdx).trim();
+      const headerPart = beforeColon;
       const remainder = cleaned.slice(colonIdx + 1).trim();
 
-      // Ignore empty group headers like "Parts:" once next header starts, or create new part
-      if (currentPart && currentPart.rounds.length === 0 && /^parts?$/i.test(currentPart.name)) {
+      // Ignore empty group headers like "Parts:" once next header starts, or create new part(s)
+      if (activeParts.length === 1 && activeParts[0].rounds.length === 0 && /^parts?$/i.test(activeParts[0].name)) {
         parts.pop();
       }
 
-      currentPart = createPart(headerPart);
-      parts.push(currentPart);
+      activeParts = splitHeaderParts(headerPart);
 
       if (remainder) {
-        const lastRound = currentPart.rounds[currentPart.rounds.length - 1];
-        const prevCount = lastRound ? lastRound.count : 0;
-        const nextIdx = lastRound ? lastRound.roundNum + 1 : 1;
-        const curColor = lastRound ? lastRound.color : currentPart.defaultColor;
-        const added = expandLineToRounds(remainder, prevCount, nextIdx, curColor);
-        currentPart.rounds.push(...added);
+        if (activeParts.length > 1) {
+          appendProseToCompoundParts(activeParts, remainder);
+        } else {
+          const target = activeParts[0];
+          const lastRound = target.rounds[target.rounds.length - 1];
+          const prevCount = lastRound ? lastRound.count : 0;
+          const nextIdx = lastRound ? lastRound.roundNum + 1 : 1;
+          const curColor = lastRound ? lastRound.color : target.defaultColor;
+          const added = expandLineToRounds(remainder, prevCount, nextIdx, curColor);
+          target.rounds.push(...added);
+        }
       }
       continue;
     }
 
-    // Round line inside active part (or create default part if pattern had no header)
-    if (!currentPart || /^parts?$/i.test(currentPart.name)) {
-      if (currentPart && currentPart.rounds.length === 0) parts.pop();
-      currentPart = createPart('Main Piece');
-      parts.push(currentPart);
+    // Round line inside active part(s) (or create default part if pattern had no header)
+    if (activeParts.length === 0 || (activeParts.length === 1 && /^parts?$/i.test(activeParts[0].name))) {
+      if (activeParts.length === 1 && activeParts[0].rounds.length === 0) parts.pop();
+      activeParts = [createPart('Main Piece')];
+      parts.push(activeParts[0]);
     }
 
-    const lastRound = currentPart.rounds[currentPart.rounds.length - 1];
+    if (activeParts.length > 1 && /\brounds?\b|\brows?\b/i.test(cleaned)) {
+      appendProseToCompoundParts(activeParts, cleaned);
+      continue;
+    }
+
+    const target = activeParts[0];
+    const lastRound = target.rounds[target.rounds.length - 1];
     const prevCount = lastRound ? lastRound.count : 0;
     const nextIdx = lastRound ? lastRound.roundNum + 1 : 1;
-    const curColor = lastRound ? lastRound.color : currentPart.defaultColor;
+    const curColor = lastRound ? lastRound.color : target.defaultColor;
 
     const added = expandLineToRounds(cleaned, prevCount, nextIdx, curColor);
-    currentPart.rounds.push(...added);
+    target.rounds.push(...added);
   }
 
   // Clean out empty group headers like "Parts:"
   const validParts = parts.filter((p) => p.rounds.length > 0);
+  if (!enableCatFace && validParts.some((p) => p.role === 'head') && validParts.some((p) => p.role === 'ear')) {
+    enableCatFace = true;
+  }
 
   // Post-process Base / Cupcake liner bottom color:
   // If R1-R5 had default Cream only because colors weren't listed until R6 BLO ("change colors: Turquoise, Lilac, Fuchsia"),
@@ -725,6 +854,7 @@ export function parseCrochetPattern(sourceText) {
     eyeMm,
     enableSprinkles,
     enableCatFace,
+    noseColor: isDjMusic ? '#72d6e8' : '#ee789c',
     parts: validParts,
     stats: {
       partCount: validParts.reduce((a, p) => a + p.multiplier, 0),
