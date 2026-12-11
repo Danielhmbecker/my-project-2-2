@@ -367,11 +367,16 @@ function rebuildTimeline(assembled) {
   for (const inst of assembled.instances) {
     for (const ring of inst.profile.rings) {
       list.push({
+        instanceId: inst.instanceId,
         partId: inst.part.id,
         partName: inst.displayName || inst.part.name,
         roundNum: ring.roundNum,
         notation: ring.round.notation,
-        count: ring.round.count
+        count: ring.round.count,
+        colorHex: ring.round.color.hex,
+        colorName: ring.round.color.name,
+        status: ring.round.status,
+        validationMsg: ring.round.validationMsg
       });
     }
   }
@@ -379,28 +384,128 @@ function rebuildTimeline(assembled) {
   state.totalTimelineRounds = Math.max(1, list.length);
 }
 
-function syncScrubberUI() {
+function getActiveStepInfo() {
+  if (!state.stepMode || state.roundTimeline.length === 0) return null;
+  const idx = Math.max(0, Math.min(state.maxGlobalRound, state.roundTimeline.length) - 1);
+  return state.roundTimeline[idx] || null;
+}
+
+function syncActiveRoundRow(scrollIntoView = false) {
+  const activeInfo = getActiveStepInfo();
+  let activeEl = null;
+  dom.roundsBreakdown.querySelectorAll('.round-row').forEach((row) => {
+    const isMatch = Boolean(
+      activeInfo &&
+      row.dataset.partId === activeInfo.partId &&
+      Number(row.dataset.roundNum) === activeInfo.roundNum
+    );
+    row.classList.toggle('active', isMatch);
+    if (isMatch) activeEl = row;
+  });
+
+  if (scrollIntoView && activeEl && document.activeElement !== dom.patternEditor) {
+    const patternPanel = document.getElementById('tab-pattern');
+    if (patternPanel && patternPanel.classList.contains('active')) {
+      activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+}
+
+function syncScrubberUI(scrollRow = false) {
+  const hasRounds = state.roundTimeline.length > 0;
   const maxR = state.totalTimelineRounds;
   dom.roundScrubber.max = String(maxR);
-  const clamped = Math.min(state.maxGlobalRound, maxR);
+  const clamped = hasRounds ? Math.max(1, Math.min(state.maxGlobalRound, maxR)) : 1;
   dom.roundScrubber.value = String(clamped);
+  dom.roundScrubber.disabled = !hasRounds;
 
-  if (clamped >= maxR) {
-    dom.scrubberLabel.textContent = `Complete Model`;
+  const speed = PLAY_SPEEDS[state.playSpeedIdx] || PLAY_SPEEDS[0];
+  dom.speedBtn.textContent = speed.label;
+  dom.speedBtn.title = speed.title;
+
+  if (!hasRounds) {
+    dom.scrubberColorDot.classList.add('hidden');
+    dom.scrubberPartBadge.classList.add('hidden');
+    dom.scrubberStatusPill.classList.add('hidden');
+    dom.scrubberLabel.textContent = 'No rounds yet';
+    dom.scrubberCounter.textContent = '0 / 0';
+    dom.stepStartBtn.disabled = true;
+    dom.stepPrevBtn.disabled = true;
+    dom.stepNextBtn.disabled = true;
+    dom.stepNextBtn.textContent = 'Next ›';
+    dom.stepNextBtn.className = 'step-btn primary';
+    dom.stepFullBtn.disabled = true;
+    dom.playAnimBtn.disabled = true;
+    syncActiveRoundRow(false);
+    return;
+  }
+
+  dom.stepStartBtn.disabled = false;
+  dom.stepFullBtn.disabled = false;
+  dom.playAnimBtn.disabled = false;
+
+  if (!state.stepMode && clamped >= maxR) {
+    dom.scrubberColorDot.classList.add('hidden');
+    dom.scrubberPartBadge.classList.add('hidden');
+    dom.scrubberStatusPill.classList.add('hidden');
+    dom.scrubberLabel.textContent = 'Complete Model';
+    dom.scrubberLabel.title = 'Complete Model';
     dom.scrubberCounter.textContent = `${maxR} / ${maxR} rounds`;
+    dom.stepPrevBtn.disabled = maxR <= 1;
+    dom.stepNextBtn.disabled = false;
+    dom.stepNextBtn.textContent = 'Start R1 ›';
+    dom.stepNextBtn.className = 'step-btn primary';
+    dom.stepNextBtn.title = 'Start slow step-by-step build from Round 1 (→)';
+    dom.stepFullBtn.classList.add('active-pill');
   } else {
     const info = state.roundTimeline[Math.max(0, clamped - 1)];
-    dom.scrubberLabel.textContent = info
-      ? `${info.partName} · R${info.roundNum}: ${info.notation}`
-      : `Round ${clamped}`;
-    dom.scrubberCounter.textContent = `${clamped} / ${maxR} (${info ? info.count : 0} sts)`;
+    const activeHex = info ? (state.colorOverrides[info.partId] || info.colorHex) : '#f4ead8';
+
+    dom.scrubberColorDot.classList.remove('hidden');
+    dom.scrubberColorDot.style.background = activeHex;
+    dom.scrubberColorDot.title = info ? info.colorName : '';
+
+    dom.scrubberPartBadge.classList.remove('hidden');
+    dom.scrubberPartBadge.textContent = info ? `${info.partName} · R${info.roundNum}` : `R${clamped}`;
+
+    dom.scrubberLabel.textContent = info ? info.notation : `Round ${clamped}`;
+    dom.scrubberLabel.title = info ? `${info.partName} R${info.roundNum}: ${info.notation}` : '';
+
+    if (info && (info.status === 'error' || info.status === 'warn')) {
+      dom.scrubberStatusPill.className = `step-status-badge ${info.status}`;
+      dom.scrubberStatusPill.textContent = info.status === 'error' ? 'Check count' : 'Note';
+      dom.scrubberStatusPill.title = info.validationMsg || '';
+    } else {
+      dom.scrubberStatusPill.className = 'step-status-badge hidden';
+      dom.scrubberStatusPill.textContent = '';
+      dom.scrubberStatusPill.title = '';
+    }
+
+    dom.scrubberCounter.textContent = `${clamped}/${maxR} · ${info ? info.count : 0} sts`;
+    dom.stepPrevBtn.disabled = clamped <= 1;
+    dom.stepFullBtn.classList.remove('active-pill');
+
+    if (clamped >= maxR) {
+      dom.stepNextBtn.disabled = false;
+      dom.stepNextBtn.textContent = 'Finish ✓';
+      dom.stepNextBtn.className = 'step-btn finish';
+      dom.stepNextBtn.title = 'Finish step-by-step and view complete plush (→)';
+    } else {
+      dom.stepNextBtn.disabled = false;
+      dom.stepNextBtn.textContent = 'Next ›';
+      dom.stepNextBtn.className = 'step-btn primary';
+      dom.stepNextBtn.title = 'Add next round (→)';
+    }
   }
+
+  syncActiveRoundRow(scrollRow);
 }
 
 function rebuild3DModel() {
   if (!state.assembled) return;
   disposeObjectGroup(modelGroup);
 
+  const activeStep = getActiveStepInfo();
   const result = buildAmigurumiSceneObject(
     state.assembled,
     yarnMaterials,
@@ -412,6 +517,8 @@ function rebuild3DModel() {
       colorOverrides: state.colorOverrides,
       highlightPartId: state.highlightPartId,
       highlightRoundNum: state.highlightRoundNum,
+      activeStepInstanceId: activeStep ? activeStep.instanceId : null,
+      activeStepRoundNum: activeStep ? activeStep.roundNum : null,
       maxGlobalRound: state.maxGlobalRound,
       showEyes: state.showEyes,
       showCatFace: state.showCatFace,
@@ -459,6 +566,8 @@ function renderRoundsBreakdown() {
     for (const r of part.rounds) {
       const row = document.createElement('div');
       row.className = 'round-row';
+      row.dataset.partId = part.id;
+      row.dataset.roundNum = String(r.roundNum);
       const overrideHex = state.colorOverrides[part.id];
       const dotHex = overrideHex || r.color.hex;
       row.innerHTML = `
@@ -478,14 +587,15 @@ function renderRoundsBreakdown() {
         rebuild3DModel();
       });
       row.addEventListener('click', () => {
-        // Jump scrubber right to this round!
+        // Jump step-by-step builder right to this round!
         const idx = state.roundTimeline.findIndex(
           (item) => item.partId === part.id && item.roundNum === r.roundNum
         );
         if (idx >= 0) {
           stopAnimation();
+          state.stepMode = true;
           state.maxGlobalRound = idx + 1;
-          syncScrubberUI();
+          syncScrubberUI(false);
           rebuild3DModel();
         }
       });
@@ -494,6 +604,7 @@ function renderRoundsBreakdown() {
     block.appendChild(rowsWrap);
     dom.roundsBreakdown.appendChild(block);
   }
+  syncActiveRoundRow(false);
 }
 
 function renderPartsList() {
@@ -541,6 +652,7 @@ function renderPartsList() {
         syncActiveTabState();
         renderPartsList();
         renderRoundsBreakdown();
+        syncScrubberUI(false);
         rebuild3DModel();
       });
       colorsRow.appendChild(btn);
@@ -556,6 +668,7 @@ function renderPartsList() {
       syncActiveTabState();
       renderPartsList();
       renderRoundsBreakdown();
+      syncScrubberUI(false);
       rebuild3DModel();
     });
     colorsRow.appendChild(customPicker);
@@ -569,6 +682,7 @@ function renderPartsList() {
         syncActiveTabState();
         renderPartsList();
         renderRoundsBreakdown();
+        syncScrubberUI(false);
         rebuild3DModel();
       });
       colorsRow.appendChild(clr);
@@ -938,6 +1052,8 @@ function closePatternTab(tabId) {
 }
 
 function updatePatternPipeline(resetTimeline = true) {
+  const prevStepInfo = getActiveStepInfo();
+  const prevGlobalRound = state.maxGlobalRound;
   const parsed = parseCrochetPattern(state.patternText);
 
   if (state.hookMmOverride !== null) parsed.hookMm = state.hookMmOverride;
@@ -976,10 +1092,28 @@ function updatePatternPipeline(resetTimeline = true) {
   }
 
   rebuildTimeline(assembled);
-  if (resetTimeline) {
+  if (resetTimeline === true) {
+    state.stepMode = false;
     state.maxGlobalRound = state.totalTimelineRounds;
+  } else if (state.stepMode && state.roundTimeline.length > 0) {
+    // Stay right on the round the user is currently inspecting/fixing!
+    let matchedIdx = -1;
+    if (prevStepInfo) {
+      matchedIdx = state.roundTimeline.findIndex(
+        (item) => item.instanceId === prevStepInfo.instanceId && item.roundNum === prevStepInfo.roundNum
+      );
+      if (matchedIdx < 0) {
+        matchedIdx = state.roundTimeline.findIndex(
+          (item) => item.partName === prevStepInfo.partName && item.roundNum === prevStepInfo.roundNum
+        );
+      }
+    }
+    state.maxGlobalRound = matchedIdx >= 0
+      ? matchedIdx + 1
+      : Math.max(1, Math.min(prevGlobalRound, state.totalTimelineRounds));
   } else {
-    state.maxGlobalRound = Math.min(state.maxGlobalRound, state.totalTimelineRounds);
+    state.stepMode = false;
+    state.maxGlobalRound = state.totalTimelineRounds;
   }
 
   // Update specs bar
@@ -1003,8 +1137,8 @@ function updatePatternPipeline(resetTimeline = true) {
         : `Valid · ${totalRounds} rounds`;
   }
 
-  syncScrubberUI();
   renderRoundsBreakdown();
+  syncScrubberUI(false);
   renderPartsList();
   rebuild3DModel();
 }
@@ -1080,31 +1214,102 @@ function setCameraView(mode) {
 function stopAnimation() {
   state.animating = false;
   clearInterval(state.animTimer);
+  state.animTimer = null;
   dom.playAnimBtn.textContent = '▶';
+  dom.playAnimBtn.classList.remove('playing');
 }
 
-function toggleAnimation() {
-  if (state.animating) {
-    stopAnimation();
-    return;
-  }
-  if (state.maxGlobalRound >= state.totalTimelineRounds) {
-    state.maxGlobalRound = 1;
-  }
-  state.animating = true;
-  dom.playAnimBtn.textContent = '❚❚';
-  syncScrubberUI();
-  rebuild3DModel();
-
+function startAnimInterval() {
+  clearInterval(state.animTimer);
+  const speed = PLAY_SPEEDS[state.playSpeedIdx] || PLAY_SPEEDS[0];
   state.animTimer = setInterval(() => {
     if (state.maxGlobalRound >= state.totalTimelineRounds) {
       stopAnimation();
       return;
     }
     state.maxGlobalRound++;
-    syncScrubberUI();
+    state.stepMode = true;
+    syncScrubberUI(true);
     rebuild3DModel();
-  }, 190);
+  }, speed.ms);
+}
+
+function toggleAnimation() {
+  if (state.roundTimeline.length === 0) return;
+  if (state.animating) {
+    stopAnimation();
+    return;
+  }
+  if (!state.stepMode || state.maxGlobalRound >= state.totalTimelineRounds) {
+    state.maxGlobalRound = 1;
+  }
+  state.stepMode = true;
+  state.animating = true;
+  dom.playAnimBtn.textContent = '❚❚';
+  dom.playAnimBtn.classList.add('playing');
+  syncScrubberUI(true);
+  rebuild3DModel();
+  startAnimInterval();
+}
+
+function startStepBuild() {
+  if (state.roundTimeline.length === 0) return;
+  stopAnimation();
+  state.stepMode = true;
+  state.maxGlobalRound = 1;
+  syncScrubberUI(true);
+  rebuild3DModel();
+}
+
+function stepPrevRound() {
+  if (state.roundTimeline.length === 0) return;
+  stopAnimation();
+  if (!state.stepMode && state.maxGlobalRound >= state.totalTimelineRounds) {
+    state.stepMode = true;
+    state.maxGlobalRound = Math.max(1, state.totalTimelineRounds - 1);
+  } else {
+    state.stepMode = true;
+    state.maxGlobalRound = Math.max(1, state.maxGlobalRound - 1);
+  }
+  syncScrubberUI(true);
+  rebuild3DModel();
+}
+
+function stepNextRound() {
+  if (state.roundTimeline.length === 0) return;
+  stopAnimation();
+  const maxR = state.totalTimelineRounds;
+  if (!state.stepMode && state.maxGlobalRound >= maxR) {
+    startStepBuild();
+    return;
+  }
+  if (state.maxGlobalRound < maxR) {
+    state.stepMode = true;
+    state.maxGlobalRound++;
+    syncScrubberUI(true);
+    rebuild3DModel();
+  } else {
+    showFullModel();
+  }
+}
+
+function showFullModel() {
+  if (state.roundTimeline.length === 0) return;
+  stopAnimation();
+  state.stepMode = false;
+  state.maxGlobalRound = state.totalTimelineRounds;
+  syncScrubberUI(false);
+  rebuild3DModel();
+}
+
+function cyclePlaySpeed() {
+  state.playSpeedIdx = (state.playSpeedIdx + 1) % PLAY_SPEEDS.length;
+  const speed = PLAY_SPEEDS[state.playSpeedIdx];
+  syncScrubberUI(false);
+  if (state.animating) {
+    startAnimInterval();
+  }
+  showToast(`Build speed: ${speed.label} (${(speed.ms / 1000).toFixed(speed.ms < 500 ? 2 : 1)}s/round)`);
 }
 
 // Wire Events
@@ -1140,7 +1345,7 @@ dom.patternEditor.addEventListener('input', () => {
   state.patternText = dom.patternEditor.value;
   clearTimeout(editDebounce);
   editDebounce = setTimeout(() => {
-    updatePatternPipeline(true);
+    updatePatternPipeline(false);
     syncActiveTabState();
   }, 220);
 });
@@ -1155,7 +1360,7 @@ document.querySelectorAll('#quickChips .chip-btn').forEach((btn) => {
     el.focus();
     el.selectionStart = el.selectionEnd = start + snippet.length;
     state.patternText = el.value;
-    updatePatternPipeline(true);
+    updatePatternPipeline(false);
     syncActiveTabState();
   });
 });
@@ -1213,6 +1418,7 @@ dom.resetColorsBtn.addEventListener('click', () => {
   syncActiveTabState();
   renderPartsList();
   renderRoundsBreakdown();
+  syncScrubberUI(false);
   rebuild3DModel();
   showToast('Restored pattern yarn colors');
 });
@@ -1288,12 +1494,43 @@ document.querySelectorAll('.cam-btn').forEach((btn) => {
 
 dom.roundScrubber.addEventListener('input', (e) => {
   stopAnimation();
+  state.stepMode = true;
   state.maxGlobalRound = parseInt(e.target.value, 10);
-  syncScrubberUI();
+  syncScrubberUI(true);
   rebuild3DModel();
 });
 
+dom.stepStartBtn.addEventListener('click', startStepBuild);
+dom.stepPrevBtn.addEventListener('click', stepPrevRound);
+dom.stepNextBtn.addEventListener('click', stepNextRound);
+dom.stepFullBtn.addEventListener('click', showFullModel);
 dom.playAnimBtn.addEventListener('click', toggleAnimation);
+dom.speedBtn.addEventListener('click', cyclePlaySpeed);
+
+window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || document.activeElement?.isContentEditable) {
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    stepNextRound();
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    stepPrevRound();
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    startStepBuild();
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    showFullModel();
+  } else if (e.key === ' ') {
+    e.preventDefault();
+    toggleAnimation();
+  }
+});
 
 dom.openSidebarBtn.addEventListener('click', () => dom.sidebar.classList.add('open'));
 dom.toggleSidebarBtn.addEventListener('click', () => dom.sidebar.classList.remove('open'));
