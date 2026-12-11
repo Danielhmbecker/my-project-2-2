@@ -1,0 +1,21 @@
+{
+  "sessionId": "9f51f164-2ec0-40b1-8031-97997124d977",
+  "name": "I want a 3D render for",
+  "createdAt": "2026-12-11T14:10:38.673Z",
+  "filename": "9f51f164-2ec0-40b1-8031-97997124d977.json",
+  "geminiStarted": false,
+  "messages": [
+    {
+      "id": "da0760c4-6027-4f11-aa63-41ba882b1ea5",
+      "role": "user",
+      "content": "I want a 3D render for croechet patters like the following Pastelillo Amigurumi Pattern (3mm hook, 8mm eyes)\n\n•\tBase (Cupcake Liner):\n\n•\tR1: MR, 6 sc (0:57)\n•\tR2: 6 inc (12) (1:22)\n•\tR3: (1 sc, 1 inc) x6 (18) (1:48)\n•\tR4: (2 sc, 1 inc) x6 (24) (2:05)\n•\tR5: (3 sc, 1 inc) x6 (30) (2:23)\n•\tR6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia) (2:41-8:30).\n\n•\tHead (Cream yarn):\n\n•\tR1-5: MR, 6 sc -\\> 12 -\\> 18 -\\> 24 -\\> 24 sc (10:07-11:51)\n•\tR6: (1 sc, 1 dec) x8 (16) (12:08)\n•\tR7: (1 sc, 1 inc) x8 (24) (12:35)\n•\tR8: (3 sc, 1 inc) x6 (30) (13:02)\n•\tR9: (4 sc, 1 inc) x6 (36) (13:24)\n•\tR10: 36 sc (13:49)\n•\tR11: (5 sc, 1 inc) x6 (42) (14:10)\n•\tR12-13: 42 sc (14:35)\n•\tR14: (5 sc, 1 dec) x6 (36) (14:54)\n•\tR15: (4 sc, 1 dec) x6 (30) (15:23)\n\n•\tParts:\n\n•\tEars (x2): MR, 4 sc -\\> 6 (R2) -\\> 9 (R3) (21:07)\n•\tArms (x2): MR, 7 sc, 4 more rows of 7 sc (23:13)\n•\tLegs (x2): MR, 5 sc -\\> 10 (R2) -\\> 2 rows of 10 sc use 3dcochet the site online to help for modeling it",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T14:10:39.060Z",
+      "sender": "ios",
+      "is_cancelled": false
+    }
+  ]
+}
