@@ -1,35 +1,39 @@
 export const PATTERN_PRESETS = [
   {
     id: 'pastelillo',
-    name: 'Pastelillo (Cakey Cat)',
-    subtitle: '3mm hook · 8mm eyes · 8 parts · 866 sts',
-    badge: 'Cupcake Amigurumi',
+    name: 'Pastelillo (Cakey Cat — Dollmaker)',
+    subtitle: '3mm hook · 8mm eyes · ~9cm tall · 960 sts',
+    badge: 'YouTube 2iMPoicEmO0',
     pattern: `Pastelillo Amigurumi Pattern (3mm hook, 8mm eyes)
 
-• Base (Cupcake Liner):
-• R1: MR, 6 sc (0:57)
-• R2: 6 inc (12) (1:22)
-• R3: (1 sc, 1 inc) x6 (18) (1:48)
-• R4: (2 sc, 1 inc) x6 (24) (2:05)
-• R5: (3 sc, 1 inc) x6 (30) (2:23)
-• R6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia) (2:41-8:30)
+• Base (Cupcake Liner, Aqua yarn):
+• R1: MR, 6 sc
+• R2: 6 inc (12)
+• R3: (1 sc, 1 inc) x6 (18)
+• R4: (2 sc, 1 inc) x6 (24)
+• R5: (3 sc, 1 inc) x6 (30)
+• R6-11: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia)
 
-• Head (Cream yarn):
-• R1-5: MR, 6 sc -> 12 -> 18 -> 24 -> 24 sc (10:07-11:51)
-• R6: (1 sc, 1 dec) x8 (16) (12:08)
-• R7: (1 sc, 1 inc) x8 (24) (12:35)
-• R8: (3 sc, 1 inc) x6 (30) (13:02)
-• R9: (4 sc, 1 inc) x6 (36) (13:24)
-• R10: 36 sc (13:49)
-• R11: (5 sc, 1 inc) x6 (42) (14:10)
-• R12-13: 42 sc (14:35)
-• R14: (5 sc, 1 dec) x6 (36) (14:54)
-• R15: (4 sc, 1 dec) x6 (30) (15:23)
+• Head & Cupcake Body (Cream yarn):
+• R1-5: MR, 6 sc -> 12 -> 18 -> 24 -> 24 sc
+• R6: (1 sc, 1 dec) x8 (16)
+• R7: (1 sc, 1 inc) x8 (24)
+• R8: (3 sc, 1 inc) x6 (30)
+• R9: (4 sc, 1 inc) x6 (36)
+• R10: 36 sc
+• R11: (5 sc, 1 inc) x6 (42)
+• R12-13: 42 sc
+• R14: (5 sc, 1 dec) x6 (36)
+• R15: (4 sc, 1 dec) x6 (30)
+• R16: (3 sc, 1 dec) x6 (24)
+• R17: (2 sc, 1 dec) x6 (18)
+• R18: (1 sc, 1 dec) x6 (12)
+• R19: 6 dec (6)
 
 • Parts:
-• Ears (x2): MR, 4 sc -> 6 (R2) -> 9 (R3) (21:07)
-• Arms (x2): MR, 7 sc, 4 more rows of 7 sc (23:13)
-• Legs (x2): MR, 5 sc -> 10 (R2) -> 2 rows of 10 sc`
+• Ears (x2) (Cream yarn): MR, 4 sc -> 6 (R2) -> 9 (R3)
+• Arms (x2) (Cream yarn): MR, 7 sc, 4 more rows of 7 sc
+• Legs (x2) (Cream yarn): MR, 5 sc -> 10 (R2) -> 2 rows of 10 sc`
   },
   {
     id: 'bear',
