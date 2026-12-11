@@ -76,6 +76,18 @@
       "created_at": "2026-12-11T14:28:51.454Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "5c5f6aae-12d6-49cf-8ef5-543d9caf1ecd",
+      "role": "user",
+      "content": "I attached images: .antigravity/uploads/photo-1796999404-1.jpg, .antigravity/uploads/photo-1796999405-2.jpg, .antigravity/uploads/photo-1796999405-3.jpg, .antigravity/uploads/photo-1796999405-4.jpg.\n\nHere test this",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T14:30:09.262Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
