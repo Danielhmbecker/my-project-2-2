@@ -81,6 +81,7 @@ export const SWATCH_SUGGESTIONS = [
   { name: 'Turquoise', hex: '#2bb5b0' },
   { name: 'Lilac', hex: '#b695df' },
   { name: 'Fuchsia', hex: '#db3c89' },
+  { name: 'Carmine', hex: '#c2274b' },
   { name: 'Aqua', hex: '#63d2cb' },
   { name: 'Pink', hex: '#f29bc1' },
   { name: 'Yellow', hex: '#f5cb5c' },

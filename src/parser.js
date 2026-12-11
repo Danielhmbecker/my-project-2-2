@@ -18,14 +18,16 @@ function cleanLine(raw) {
  */
 function inferPartRole(name) {
   const s = name.toLowerCase();
-  if (/\b(base|liner|cup|capacillo|body|torso|pot|trunk)\b/.test(s)) {
-    return /\b(base|liner|cup|capacillo|pot)\b/.test(s) ? 'base' : 'body';
-  }
-  if (/\b(head|cabeza|frosting|cap|dome|top)\b/.test(s)) return 'head';
+  if (/\b(hood|capucha|beanie|hat|gorro|helmet)\b/.test(s)) return 'hood';
+  if (/\b(base|liner|cup|capacillo|pot)\b/.test(s)) return 'base';
+  if (/\b(body|torso|cuerpo|trunk)\b/.test(s)) return 'body';
+  if (/\b(head|cabeza|frosting|dome|top)\b/.test(s)) return 'head';
   if (/\b(ear|oreja|ears|orejas)\b/.test(s)) return 'ear';
   if (/\b(arm|brazo|arms|brazos|hand|wing)\b/.test(s)) return 'arm';
   if (/\b(leg|pierna|legs|piernas|foot|feet|patita)\b/.test(s)) return 'leg';
-  if (/\b(snout|muzzle|nose|hocico|tail|cola)\b/.test(s)) return 'snout';
+  if (/\b(limb|limbs|tentacle|tentacles|extremidad|extremidades|pata|patas)\b/.test(s)) return 'limb';
+  if (/\b(tail|cola)\b/.test(s)) return 'tail';
+  if (/\b(snout|muzzle|nose|hocico)\b/.test(s)) return 'snout';
   return 'generic';
 }
 
@@ -166,19 +168,19 @@ function parseSimpleTokenList(expr) {
 
   const parts = clean.split(/[,+]+/).map((p) => p.trim()).filter(Boolean);
   for (const part of parts) {
+    // Match stitch type followed by xN first (e.g. "Inc x6", "Dec x6", "sc x 30")
+    const mRev = part.match(/^(sc|inc|dec|hdc_inc|hdc_dec|hdc|dc_inc|dc_dec|dc|tr|slst|ch)\s*[x*×]\s*(\d+)\b/i);
+    if (mRev) {
+      const type = mRev[1].toLowerCase();
+      const count = parseInt(mRev[2], 10);
+      for (let i = 0; i < count; i++) stitches.push(type);
+      continue;
+    }
     // Match optional count + stitch type, e.g., "3 sc", "inc", "6 inc", "1 dec"
     const m = part.match(/^(\d+)?\s*(sc|inc|dec|hdc_inc|hdc_dec|hdc|dc_inc|dc_dec|dc|tr|slst|ch)\b/i);
     if (m) {
       const count = m[1] ? parseInt(m[1], 10) : 1;
       const type = m[2].toLowerCase();
-      for (let i = 0; i < count; i++) stitches.push(type);
-      continue;
-    }
-    // Match stitch type followed by xN, e.g., "inc x6" or "sc x 30"
-    const mRev = part.match(/^(sc|inc|dec|hdc_inc|hdc_dec|hdc|dc_inc|dc_dec|dc|tr|slst|ch)\s*[x*×]\s*(\d+)\b/i);
-    if (mRev) {
-      const type = mRev[1].toLowerCase();
-      const count = parseInt(mRev[2], 10);
       for (let i = 0; i < count; i++) stitches.push(type);
     }
   }
@@ -255,6 +257,16 @@ function detectModifiers(text) {
   return { loopMode, primaryStitch, isMR };
 }
 
+const ROUND_PREFIX_RE = /^(?:R(?:nd|ow|ound)?\.?\s*)(\d+)(?:\s*(?:[-–—]|to)\s*(?:R(?:nd|ow|ound)?\.?\s*)?(\d+|end))?\s*[:.]\s*(.*)$/i;
+const ROUND_HEADER_ONLY_RE = /^(?:R(?:nd|ow|ound)?\.?\s*\d+(?:\s*(?:[-–—]|to)\s*(?:R(?:nd|ow|ound)?\.?\s*)?(?:\d+|end))?)$/i;
+
+const DEFAULT_COLOR_CHANGE_CYCLE = [
+  { name: 'Yellow', hex: '#f5cb5c' },
+  { name: 'Aqua', hex: '#63d2cb' },
+  { name: 'Blue', hex: '#5d9be0' },
+  { name: 'Fuchsia', hex: '#db3c89' }
+];
+
 /**
  * Extract color change information from a line, returning single color or ordered list.
  */
@@ -275,13 +287,19 @@ function detectLineColors(text) {
     const col = resolveColor(am[1]);
     if (col) return [col];
   }
-  const parenColor = text.match(/\(([^)]*(?:yarn|color|turquoise|lilac|fuchsia|cream|aqua|pink|yellow|coral|blue|green|brown|white|black|turquesa|lila|fiusha|crudo)[^)]*)\)/i);
-  if (parenColor) {
-    const list = extractColorList(parenColor[1]);
+  // Scan parenthesized clauses that carry color words (ignoring stitch count/repeat parens)
+  const parenMatches = [...text.matchAll(/\(([^)]+)\)/g)];
+  for (const pm of parenMatches) {
+    if (/\b(?:sc|inc|dec|hdc|dc|tr|slst|rounds?|rows?)\b/i.test(pm[1])) continue;
+    const list = extractColorList(pm[1]);
     if (list.length) return list;
   }
   const single = resolveColor(text);
-  return single ? [single] : [];
+  if (single) return [single];
+  if (/\bwith\s+color\s+changes?\b|\bcolor\s+changes?\b/i.test(text)) {
+    return DEFAULT_COLOR_CHANGE_CYCLE.map((c) => ({ ...c }));
+  }
+  return [];
 }
 
 /**
@@ -291,12 +309,12 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
   const rounds = [];
   let text = line.trim();
 
-  // Check round label prefix: "R1:", "R1-5:", "R6-end:", "Rnd 3:", "Row 2-4:"
+  // Check round label prefix: "R1:", "R1-5:", "R7–R12:", "R6-end:", "Rnd 3:"
   let startRound = nextRoundIndex;
   let endRound = null;
   let isOpenEnd = false;
 
-  const prefixMatch = text.match(/^(?:R(?:nd|ow|ound)?\.?\s*)(\d+)(?:\s*[-–—to]+\s*(\d+|end))?\s*[:.]\s*(.*)$/i);
+  const prefixMatch = text.match(ROUND_PREFIX_RE);
   if (prefixMatch) {
     startRound = parseInt(prefixMatch[1], 10);
     if (prefixMatch[2]) {
@@ -306,16 +324,26 @@ function expandLineToRounds(line, prevCount, nextRoundIndex, currentColor) {
     text = prefixMatch[3].trim();
   }
 
+  // Detect "(6 rounds)" / "(5 rows)" note in text
+  const parenRoundsMatch = text.match(/\(\s*(\d+)\s*(?:rounds?|rows?|rnds?)\s*\)/i);
+  const explicitParenRounds = parenRoundsMatch ? parseInt(parenRoundsMatch[1], 10) : null;
+
   const { loopMode, primaryStitch, isMR } = detectModifiers(text);
   const lineColors = detectLineColors(text);
   const activeColor = lineColors[0] || currentColor || DEFAULT_PART_COLOR;
 
-  // Strip color annotations before parsing stitch tokens
+  // Strip color and "(N rounds)" annotations before parsing stitch tokens
   let stitchText = text
     .replace(/\[[^\]]+\]/g, '')
     .replace(/@[a-zA-Z0-9#_-]+/g, '')
-    .replace(/\((?:[^)]*(?:change\s*colors?|color|yarn|turquoise|lilac|fuchsia|cream|aqua|pink|yellow|coral|turquesa|lila|fiusha|crudo)[^)]*)\)/gi, '')
+    .replace(/\(\s*\d+\s*(?:rounds?|rows?|rnds?)\s*\)/gi, '')
+    .replace(/\((?:[^)]*(?:change\s*colors?|color|yarn|turquoise|lilac|fuchsia|carmine|carmin|cream|aqua|pink|yellow|coral|turquesa|lila|fiusha|crudo)[^)]*)\)/gi, '')
     .trim();
+
+  // If no round range prefix was given, allow trailing "(N rounds)" or "work N rounds" to set range
+  if (!endRound && !isOpenEnd && explicitParenRounds && explicitParenRounds > 1 && !stitchText.includes('->')) {
+    endRound = startRound + explicitParenRounds - 1;
+  }
 
   // Case A: "R6-end: Back loops only, hdc (change colors: Turquoise, Lilac, Fuchsia)"
   // or "R6-11: BLO, hdc [Turquoise, Lilac, Fuchsia]" or "R6-11: BLO, 30 hdc [...]"
