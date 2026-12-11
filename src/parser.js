@@ -262,8 +262,10 @@ function extractDeclaredCount(expr) {
  */
 function detectModifiers(text) {
   let loopMode = 'both';
-  if (/\b(BLO|(?:remaining\s+)?back\s+loops?(?:\s*only)?)\b/i.test(text)) loopMode = 'BLO';
-  else if (/\b(FLO|(?:remaining\s+)?front\s+loops?(?:\s*only)?)\b/i.test(text)) loopMode = 'FLO';
+  const hasBackLoops = /\b(BLO|(?:remaining\s+)?back\s+loops?(?:\s*only)?)\b/i.test(text);
+  const hasFrontLoops = /\b(FLO|(?:remaining\s+)?front\s+loops?(?:\s*only)?)\b/i.test(text);
+  if (hasBackLoops && !hasFrontLoops) loopMode = 'BLO';
+  else if (hasFrontLoops && !hasBackLoops) loopMode = 'FLO';
 
   let primaryStitch = 'sc';
   if (/\bhdc\b/i.test(text)) primaryStitch = 'hdc';
@@ -1106,8 +1108,8 @@ export function parseCrochetPattern(sourceText) {
     const cleaned = cleanLine(lines[idx]);
     if (!cleaned) continue;
 
-    // Skip standalone metadata lines
-    if (/^(hook|eyes?|title|notes?|materials)\s*[:=]/i.test(cleaned)) {
+    // Skip standalone metadata lines (outside assembly section)
+    if (!inAssemblySection && /^(hook|eyes?\s*[:=]\s*\d|title|notes?|materials)\s*[:=]?\s*/i.test(cleaned) && /^(hook|eyes?|title|notes?|materials)\s*[:=]/i.test(cleaned)) {
       if (/^title\s*[:=]\s*(.+)$/i.test(cleaned)) {
         title = cleaned.replace(/^title\s*[:=]\s*/i, '').trim();
       }
