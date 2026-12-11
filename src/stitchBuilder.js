@@ -119,6 +119,24 @@ function corsetDeltaY(theta, boost) {
 }
 
 /**
+ * Compute starting azimuth angle for ring `k`, aligning corset high-stitch peaks onto Front (+Z) and Back (-Z).
+ */
+function computeRingBaseAngle(ring, ringIndex) {
+  const stitches = ring.round.stitches;
+  const N = stitches.length;
+  if (!ring.round.isCorset || N === 0) {
+    return (ringIndex * 0.41) % (Math.PI * 2);
+  }
+  const firstDc = stitches.indexOf('dc');
+  let lastDc = firstDc;
+  while (lastDc >= 0 && lastDc + 1 < N && stitches[lastDc + 1] === 'dc') {
+    lastDc++;
+  }
+  const centerIdx = firstDc >= 0 ? 0.5 * (firstDc + lastDc) : N * 0.25;
+  return Math.PI / 2 - ((centerIdx + 0.5) / N) * Math.PI * 2;
+}
+
+/**
  * Evaluate a point on a ring with optional cross-section scale, spine offset, and skirt ruffle wave.
  */
 function evalRingPoint(r, y, ox, oz, theta, profile, ringFrac = 0) {
@@ -289,17 +307,7 @@ function computeStitchPlacements(profile, direction, overrideHex = null) {
     const ringCol = new THREE.Color(overrideHex || curRing.round.color.hex);
 
     // Spiral phase offset so stitches naturally progress helically (or align corset bust peaks to Front +Z / Back -Z)
-    let baseAngle = (k * 0.41) % (Math.PI * 2);
-    if (curRing.round.isCorset) {
-      const firstDc = stitches.indexOf('dc');
-      const lastDc = firstDc >= 0 ? (() => {
-        let end = firstDc;
-        while (end + 1 < N && stitches[end + 1] === 'dc') end++;
-        return end;
-      })() : -1;
-      const centerIdx = firstDc >= 0 ? 0.5 * (firstDc + lastDc) : N * 0.25;
-      baseAngle = Math.PI / 2 - ((centerIdx + 0.5) / N) * Math.PI * 2;
-    }
+    const baseAngle = computeRingBaseAngle(curRing, k);
 
     // Outward normal in (r, y) meridian plane
     const dR = curRY.r - prevRY.r;
@@ -429,17 +437,7 @@ function buildTopologyGraphGroup(profile, direction, maxRoundCount) {
     const ringFrac = rings.length > 1 ? k / (rings.length - 1) : 0;
     const stitches = ring.round.stitches;
     const N = stitches.length;
-    let baseAngle = (k * 0.41) % (Math.PI * 2);
-    if (ring.round.isCorset) {
-      const firstDc = stitches.indexOf('dc');
-      const lastDc = firstDc >= 0 ? (() => {
-        let end = firstDc;
-        while (end + 1 < N && stitches[end + 1] === 'dc') end++;
-        return end;
-      })() : -1;
-      const centerIdx = firstDc >= 0 ? 0.5 * (firstDc + lastDc) : N * 0.25;
-      baseAngle = Math.PI / 2 - ((centerIdx + 0.5) / N) * Math.PI * 2;
-    }
+    const baseAngle = computeRingBaseAngle(ring, k);
 
     const curNodes = [];
     for (let j = 0; j < N; j++) {
