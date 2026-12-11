@@ -503,7 +503,8 @@ export function assemblePattern(parsed) {
   let maxTopY = 0;
   let maxHalfW = 0;
   for (const inst of instances) {
-    const h = inst.position[1] + (inst.part.role === 'ear' ? inst.profile.height * 0.95 : inst.part.role === 'head' ? inst.profile.height : inst.profile.height * 0.5);
+    const isMainStack = inst.part.role === 'base' || inst.part.role === 'body' || inst.part.role === 'head';
+    const h = inst.position[1] + (isMainStack ? inst.profile.height : inst.part.role === 'ear' ? inst.profile.height * 0.95 : inst.profile.maxRadius);
     if (h > maxTopY) maxTopY = h;
     const spanX = Math.abs(inst.position[0]) + (inst.part.role === 'arm' ? inst.profile.height : inst.profile.maxRadius);
     if (spanX > maxHalfW) maxHalfW = spanX;
