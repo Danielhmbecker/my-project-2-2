@@ -5,7 +5,7 @@
 
 export function getStitchDimensions(hookMm = 3.0) {
   const w = hookMm * 1.4; // e.g., 4.2 mm per sc width on a 3.0 mm hook
-  const hSc = w * 0.90;   // tight amigurumi single crochet height (~3.78 mm)
+  const hSc = w * 1.00;   // tight amigurumi single crochet height (~4.2 mm)
   return {
     width: w,
     sc: hSc,
@@ -91,7 +91,7 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
     : bloTurnIdx > 0
       ? 0.65 * stuffing
       : part.role === 'hood'
-        ? 0.50 * stuffing
+        ? 0.75 * stuffing
         : (M <= 4 && !isClosedEnd)
           ? 0.12 * stuffing
           : isTubularLimb
@@ -172,7 +172,7 @@ export function solvePartProfile(part, hookMm = 3.0, stuffing = 0.85) {
     }
 
     // 3. Meridian stitch height projection with multi-pass convergence (preserving true row heights L_k)
-    const capSlack = 1 + 0.06 * localStuffing;
+    const capSlack = part.role === 'hood' ? (1 + 0.12 * localStuffing) : (1 + 0.06 * localStuffing);
     for (let pass = 0; pass < 4; pass++) {
       if (!(bloTurnIdx > 0)) {
         const dR = r[0];
@@ -312,30 +312,69 @@ export function assemblePattern(parsed, stuffing = 0.85) {
       : headMinY + (rings[Math.floor(rings.length * 0.78)]?.y || headEntry.profile.height * 0.8);
   }
 
-  // Ensure a Hood wraps cleanly outside a stuffed Head without inner head clipping out the back
-  if (hoodEntry && headEntry) {
-    const headR = headEntry.profile.maxRadius;
-    const minHoodClearR = headR + headEntry.profile.dims.yarnRadius * 1.9;
-    const hoodMaxR = hoodEntry.profile.maxRadius;
-    if (hoodMaxR < minHoodClearR && hoodMaxR > 0) {
-      const boost = minHoodClearR / hoodMaxR;
-      for (const ring of hoodEntry.profile.rings) {
-        ring.r *= boost;
-      }
-      hoodEntry.profile.maxRadius = minHoodClearR;
-    }
-  }
-
   const headCenterY = headEntry ? headMinY + headEntry.profile.height * 0.5 : baseTopY + 25;
-  const hoodTiltX = Math.PI * 0.46; // tilts canonical +Y (open face rim) toward +Z (front)
-  const hoodPivotY = hoodEntry ? hoodEntry.profile.height * 0.50 : 0;
-  const hoodWorldPos = hoodEntry
-    ? [
-        0,
-        headCenterY + 1.2 - hoodPivotY * Math.cos(hoodTiltX),
-        -2.2 - hoodPivotY * Math.sin(hoodTiltX)
-      ]
-    : [0, 0, 0];
+  const hoodTiltX = Math.PI * 0.47; // tilts canonical +Y (open face rim) toward +Z (front)
+  let hoodWorldPos = [0, 0, 0];
+
+  // Fit Hood cleanly around Head so back hemisphere encloses the head without poke-through
+  if (hoodEntry && headEntry) {
+    const hProf = headEntry.profile;
+    const headRy = hProf.height * 0.50;
+    const headRx = hProf.maxRadius;
+    const gap = hProf.dims.yarnRadius * 1.85;
+    const hoodProf = hoodEntry.profile;
+    const rings = hoodProf.rings;
+
+    // Stretch/seat Hood so R1 back cap clears the head back pole (z = -(headRx + gap))
+    // while R14 front opening sits neatly around the front face (~z = +13..15mm)
+    const desiredBackZ = -(headRx + gap);
+    const desiredFrontZ = headRx * 0.54;
+    const targetDepth = desiredFrontZ - desiredBackZ;
+    if (hoodProf.height > 0 && hoodProf.height < targetDepth) {
+      const yScale = targetDepth / hoodProf.height;
+      for (const ring of rings) {
+        ring.y *= yScale;
+      }
+      hoodProf.height = targetDepth;
+    }
+
+    const hoodPivotY = hoodProf.height * 0.56;
+    hoodWorldPos = [
+      0,
+      headCenterY + 0.8 - hoodPivotY * Math.cos(hoodTiltX),
+      desiredBackZ + hoodPivotY * (1 - Math.sin(hoodTiltX))
+    ];
+    // Re-anchor so ring 0 (R1 back cap) sits right behind head's back pole
+    const sinX = Math.sin(hoodTiltX);
+    const cosX = Math.cos(hoodTiltX);
+    hoodWorldPos = [
+      0,
+      headCenterY + 0.8 - hoodPivotY * cosX,
+      desiredBackZ
+    ];
+
+    // Ensure every Hood ring clears the Head ellipsoid along the hood sleeve (skipping final face rim pinch)
+    let newMaxR = hoodProf.maxRadius;
+    for (let i = 0; i < rings.length; i++) {
+      const ring = rings[i];
+      const wy = hoodWorldPos[1] + ring.y * cosX;
+      const wz = hoodWorldPos[2] + ring.y * sinX;
+      // Head ellipsoid radial cross-section at world z `wz`
+      const normZ = wz / (headRx + gap);
+      if (Math.abs(normZ) < 0.995) {
+        const reqR = (headRx + gap) * Math.sqrt(Math.max(0, 1 - normZ * normZ));
+        const dyOffset = Math.abs(wy - headCenterY);
+        const targetEnv = reqR + dyOffset * 0.35;
+        // On front opening rim (last 2 rounds), allow hood to hug closer to the face surface
+        const rimBlend = i >= rings.length - 2 ? 0.92 : 1.0;
+        if (ring.r < targetEnv * rimBlend) {
+          ring.r = targetEnv * rimBlend;
+        }
+      }
+      if (ring.r > newMaxR) newMaxR = ring.r;
+    }
+    hoodProf.maxRadius = newMaxR;
+  }
 
   const instances = [];
 
@@ -405,8 +444,14 @@ export function assemblePattern(parsed, stuffing = 0.85) {
         partDir = 'down'; // open base (last round) at local y=0, tip (R1) at local y=+height pointing up!
         if (hoodEntry) {
           const hoodR = hoodEntry.profile.maxRadius;
-          position = [sideSign * (hoodR * 0.72), headMaxY - hoodR * 0.16, -0.5];
-          rotation = [0.06, 0, -sideSign * 0.45];
+          const earAngle = 0.70; // ~40 degrees from top center onto hood crown
+          const attachR = hoodR - 1.6;
+          position = [
+            sideSign * Math.sin(earAngle) * attachR,
+            headCenterY + 0.8 + Math.cos(earAngle) * attachR,
+            1.5
+          ];
+          rotation = eulerFromUpToDir(sideSign * Math.sin(earAngle), Math.cos(earAngle), 0.08);
           explodedOffset = [sideSign * 24, 42, -22];
         } else {
           const refRing = headEntry?.profile.rings[7] || headWidestRing;
